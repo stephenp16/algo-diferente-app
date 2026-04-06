@@ -892,52 +892,306 @@ function renderCitizensTable(data, meta) {
   }
 }
 
+/* ---------- Validacion de cedula DR (Luhn variant) ---------- */
+function validateCedulaDR(cedula) {
+  if (!cedula) return false;
+  const clean = String(cedula).replace(/[-\s]/g, '');
+  if (!/^\d{11}$/.test(clean)) return false;
+  const weights = [1,2,1,2,1,2,1,2,1,2];
+  let sum = 0;
+  for (let i = 0; i < 10; i++) {
+    let p = parseInt(clean[i],10) * weights[i];
+    if (p >= 10) p = Math.floor(p/10) + (p%10);
+    sum += p;
+  }
+  return ((10 - (sum % 10)) % 10) === parseInt(clean[10],10);
+}
+
+function formatCedulaDR(cedula) {
+  const clean = String(cedula||'').replace(/[-\s]/g, '');
+  if (clean.length !== 11) return clean;
+  return clean.slice(0,3) + '-' + clean.slice(3,10) + '-' + clean.slice(10);
+}
+
+function validateEmail(s) {
+  if (!s) return true; // email is optional
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(s).trim());
+}
+
+function validatePhoneDR(s) {
+  if (!s) return false;
+  // Acepta: 8091234567, 809-123-4567, (809) 123-4567, +1 809 123 4567
+  const digits = String(s).replace(/\D/g, '');
+  // Min 10 digitos (DR), max 15 (international)
+  if (digits.length < 10 || digits.length > 15) return false;
+  // Si es DR (10 digitos), debe empezar con 809/829/849
+  if (digits.length === 10) return /^(809|829|849)/.test(digits);
+  // Si tiene 11 digitos y empieza con 1, validar el resto como DR
+  if (digits.length === 11 && digits.startsWith('1')) return /^1(809|829|849)/.test(digits);
+  return true;
+}
+
 function openCitizenModal(item, viewOnly) {
   const v = item || {};
-  const title = viewOnly ? 'Detalle Ciudadano' : (item ? 'Editar Ciudadano' : 'Nuevo Ciudadano');
+  const isEdit = !!(item && item.id);
+  const isCreate = !item;
+  const title = viewOnly ? 'Detalle Ciudadano' : (isEdit ? 'Editar Ciudadano' : 'Nuevo Ciudadano');
   const dis = viewOnly ? 'disabled' : '';
+  // Datos del padron son read-only en create cuando vienen del lookup
+  const padronLockedAttr = isCreate ? 'readonly' : '';
+  const useDifferentAddr = !!(v.administrative_zone || v.neighborhood);
+
   const html =
     '<div class="form-row">' +
-      '<div class="form-group"><label>Cedula</label><input class="form-control" id="cit-cedula" value="' + esc(v.cedula||'') + '" ' + dis + ' placeholder="000-0000000-0"></div>' +
-      '<div class="form-group"><label>Nombre</label><input class="form-control" id="cit-firstName" value="' + esc(v.firstName||v.name||'') + '" ' + dis + '></div>' +
+      '<div class="form-group">' +
+        '<label>Cedula <span style="color:var(--danger)">*</span></label>' +
+        '<input class="form-control" id="cit-cedula" value="' + esc(v.cedula||'') + '" ' + dis + ' placeholder="000-0000000-0" maxlength="13" ' + (isEdit?'readonly':'') + '>' +
+        '<small id="cit-cedula-status" style="font-size:.7rem;color:var(--gray-500);display:block;margin-top:.25rem;min-height:1em;"></small>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label>Nombre <span style="color:var(--danger)">*</span></label>' +
+        '<input class="form-control" id="cit-firstName" value="' + esc(v.full_name||v.firstName||v.name||'') + '" ' + dis + ' ' + padronLockedAttr + '>' +
+      '</div>' +
     '</div>' +
     '<div class="form-row">' +
-      '<div class="form-group"><label>Apellido</label><input class="form-control" id="cit-lastName" value="' + esc(v.lastName||'') + '" ' + dis + '></div>' +
-      '<div class="form-group"><label>Email</label><input class="form-control" id="cit-email" type="email" value="' + esc(v.email||'') + '" ' + dis + '></div>' +
+      '<div class="form-group">' +
+        '<label>Apellido <span style="color:var(--danger)">*</span></label>' +
+        '<input class="form-control" id="cit-lastName" value="' + esc(v.last_name||v.lastName||'') + '" ' + dis + ' ' + padronLockedAttr + '>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label>Fecha Nacimiento</label>' +
+        '<input class="form-control" id="cit-dob" type="date" value="' + (v.birth_date||v.dateOfBirth||v.dob||'') + '" ' + dis + ' ' + padronLockedAttr + '>' +
+      '</div>' +
     '</div>' +
     '<div class="form-row">' +
-      '<div class="form-group"><label>Telefono</label><input class="form-control" id="cit-phone" value="' + esc(v.phone||'') + '" ' + dis + '></div>' +
-      '<div class="form-group"><label>Provincia</label><select class="form-control" id="cit-province" ' + dis + '>' + provinceOptions(v.province) + '</select></div>' +
+      '<div class="form-group">' +
+        '<label>Genero</label>' +
+        '<select class="form-control" id="cit-gender" ' + dis + ' ' + (isCreate?'disabled':'') + '>' +
+          '<option value="">Seleccionar</option>' +
+          '<option value="M"' + (v.gender==='M'?' selected':'') + '>Masculino</option>' +
+          '<option value="F"' + (v.gender==='F'?' selected':'') + '>Femenino</option>' +
+        '</select>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label>Provincia (segun padron)</label>' +
+        '<input class="form-control" id="cit-padron-province" value="' + esc(v.province||'') + '" ' + dis + ' ' + padronLockedAttr + '>' +
+      '</div>' +
     '</div>' +
+    '<hr style="margin:1rem 0;border:none;border-top:1px solid var(--gray-200);">' +
     '<div class="form-row">' +
-      '<div class="form-group"><label>Direccion</label><input class="form-control" id="cit-address" value="' + esc(v.address||'') + '" ' + dis + '></div>' +
-      '<div class="form-group"><label>Fecha Nacimiento</label><input class="form-control" id="cit-dob" type="date" value="' + (v.dateOfBirth||v.dob||'') + '" ' + dis + '></div>' +
+      '<div class="form-group">' +
+        '<label>Email</label>' +
+        '<input class="form-control" id="cit-email" type="email" value="' + esc(v.email||'') + '" ' + dis + ' placeholder="ejemplo@correo.com">' +
+        '<small id="cit-email-err" style="font-size:.7rem;color:var(--danger);display:none;">Email invalido</small>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label>Telefono <span style="color:var(--danger)">*</span></label>' +
+        '<input class="form-control" id="cit-phone" type="tel" value="' + esc(v.phone||'') + '" ' + dis + ' placeholder="809-123-4567">' +
+        '<small id="cit-phone-err" style="font-size:.7rem;color:var(--danger);display:none;">Telefono invalido (10 digitos, debe iniciar con 809/829/849)</small>' +
+      '</div>' +
     '</div>' +
-    '<div class="form-row">' +
-      '<div class="form-group"><label>Genero</label><select class="form-control" id="cit-gender" ' + dis + '><option value="">Seleccionar</option><option value="M"' + (v.gender==='M'?' selected':'') + '>Masculino</option><option value="F"' + (v.gender==='F'?' selected':'') + '>Femenino</option></select></div>' +
-      '<div class="form-group"><label>Estado</label><select class="form-control" id="cit-status" ' + dis + '><option value="activo"' + (v.status==='activo'?' selected':'') + '>Activo</option><option value="inactivo"' + (v.status==='inactivo'?' selected':'') + '>Inactivo</option><option value="pendiente"' + (v.status==='pendiente'?' selected':'') + '>Pendiente</option></select></div>' +
+    '<div class="form-group" style="margin-top:.5rem;">' +
+      '<label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-weight:normal;">' +
+        '<input type="checkbox" id="cit-use-alt-addr" ' + (useDifferentAddr?'checked':'') + ' ' + dis + '>' +
+        'Usar direccion / provincia / municipio diferente al del padron' +
+      '</label>' +
+    '</div>' +
+    '<div id="cit-alt-addr-block" style="display:' + (useDifferentAddr?'block':'none') + ';padding:.75rem;background:var(--gray-100);border-radius:6px;margin-top:.5rem;">' +
+      '<div class="form-row">' +
+        '<div class="form-group">' +
+          '<label>Provincia (residencia)</label>' +
+          '<select class="form-control" id="cit-province" ' + dis + '>' + provinceOptions(v.province) + '</select>' +
+        '</div>' +
+        '<div class="form-group">' +
+          '<label>Municipio</label>' +
+          '<input class="form-control" id="cit-municipality" value="' + esc(v.administrative_zone||'') + '" ' + dis + '>' +
+        '</div>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="form-group">' +
+          '<label>Sector / Barrio</label>' +
+          '<input class="form-control" id="cit-neighborhood" value="' + esc(v.neighborhood||'') + '" ' + dis + '>' +
+        '</div>' +
+        '<div class="form-group">' +
+          '<label>Direccion completa</label>' +
+          '<input class="form-control" id="cit-address" value="' + esc(v.full_address||v.address||'') + '" ' + dis + '>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="form-row" style="margin-top:.5rem;">' +
+      '<div class="form-group">' +
+        '<label>Estado</label>' +
+        '<select class="form-control" id="cit-status" ' + dis + '>' +
+          '<option value="activo"' + (v.status==='activo'?' selected':'') + '>Activo</option>' +
+          '<option value="inactivo"' + (v.status==='inactivo'?' selected':'') + '>Inactivo</option>' +
+          '<option value="pendiente"' + (v.status==='pendiente'?' selected':'') + '>Pendiente</option>' +
+        '</select>' +
+      '</div>' +
+      '<div class="form-group"></div>' +
     '</div>';
+
   showModal(title, html, viewOnly ? null : async () => {
+    // ---------- Validacion ----------
+    const cedula = document.getElementById('cit-cedula').value.trim();
+    const email = document.getElementById('cit-email').value.trim();
+    const phone = document.getElementById('cit-phone').value.trim();
+    const firstName = document.getElementById('cit-firstName').value.trim();
+
+    if (!validateCedulaDR(cedula)) {
+      showToast('Cedula invalida (debe pasar validacion Luhn DR)', 'warning');
+      return;
+    }
+    if (!firstName) {
+      showToast('Nombre requerido', 'warning');
+      return;
+    }
+    if (!validatePhoneDR(phone)) {
+      document.getElementById('cit-phone-err').style.display = 'block';
+      showToast('Telefono invalido', 'warning');
+      return;
+    }
+    document.getElementById('cit-phone-err').style.display = 'none';
+    if (email && !validateEmail(email)) {
+      document.getElementById('cit-email-err').style.display = 'block';
+      showToast('Email invalido', 'warning');
+      return;
+    }
+    document.getElementById('cit-email-err').style.display = 'none';
+
+    const useAlt = document.getElementById('cit-use-alt-addr').checked;
+    const padronProvince = document.getElementById('cit-padron-province').value.trim();
+
     const body = {
-      cedula: document.getElementById('cit-cedula').value.trim(),
-      firstName: document.getElementById('cit-firstName').value.trim(),
-      lastName: document.getElementById('cit-lastName').value.trim(),
-      email: document.getElementById('cit-email').value.trim(),
-      phone: document.getElementById('cit-phone').value.trim(),
-      province: document.getElementById('cit-province').value,
-      address: document.getElementById('cit-address').value.trim(),
-      dateOfBirth: document.getElementById('cit-dob').value,
-      gender: document.getElementById('cit-gender').value,
-      status: document.getElementById('cit-status').value,
+      cedula: formatCedulaDR(cedula),
+      full_name: firstName,
+      last_name: document.getElementById('cit-lastName').value.trim(),
+      email: email || null,
+      phone: phone,
+      birth_date: document.getElementById('cit-dob').value || null,
+      gender: document.getElementById('cit-gender').value || null,
+      // Si usa direccion alternativa, usa esos datos; si no, usa los del padron
+      province: useAlt ? document.getElementById('cit-province').value : padronProvince,
+      administrative_zone: useAlt ? document.getElementById('cit-municipality').value.trim() : null,
+      neighborhood: useAlt ? document.getElementById('cit-neighborhood').value.trim() : null,
+      full_address: useAlt ? document.getElementById('cit-address').value.trim() : null,
+      active: document.getElementById('cit-status').value !== 'inactivo',
+      additional_data: {
+        padron_synced: !useAlt,
+        padron_province: padronProvince,
+      },
     };
-    if (!body.cedula || !body.firstName) { showToast('Cedula y nombre son obligatorios','warning'); return; }
+
     try {
-      if (item && item.id) await api('/citizens/' + item.id, { method:'PUT', body:JSON.stringify(body) });
+      if (isEdit) await api('/citizens/' + item.id, { method:'PUT', body:JSON.stringify(body) });
       else await api('/citizens', { method:'POST', body:JSON.stringify(body) });
-      showToast(item ? 'Ciudadano actualizado' : 'Ciudadano creado', 'success');
+      showToast(isEdit ? 'Ciudadano actualizado' : 'Ciudadano creado', 'success');
       closeModal(); loadCitizens();
-    } catch(e) { showToast('Guardado (modo demo)', 'info'); closeModal(); }
+    } catch(e) { showToast('Error al guardar: ' + (e.message||''), 'error'); }
   });
+
+  // ---------- Wire-up despues de renderizar el modal ----------
+  setTimeout(() => {
+    const cedulaEl = document.getElementById('cit-cedula');
+    const statusEl = document.getElementById('cit-cedula-status');
+    const altCheckbox = document.getElementById('cit-use-alt-addr');
+    const altBlock = document.getElementById('cit-alt-addr-block');
+    const phoneEl = document.getElementById('cit-phone');
+    const emailEl = document.getElementById('cit-email');
+
+    if (!cedulaEl) return;
+
+    // Toggle del bloque de direccion alternativa
+    if (altCheckbox && altBlock) {
+      altCheckbox.addEventListener('change', () => {
+        altBlock.style.display = altCheckbox.checked ? 'block' : 'none';
+      });
+    }
+
+    // Validacion en vivo de email
+    if (emailEl) {
+      emailEl.addEventListener('blur', () => {
+        const errEl = document.getElementById('cit-email-err');
+        if (emailEl.value && !validateEmail(emailEl.value)) errEl.style.display = 'block';
+        else errEl.style.display = 'none';
+      });
+    }
+
+    // Validacion en vivo de telefono
+    if (phoneEl) {
+      phoneEl.addEventListener('blur', () => {
+        const errEl = document.getElementById('cit-phone-err');
+        if (phoneEl.value && !validatePhoneDR(phoneEl.value)) errEl.style.display = 'block';
+        else errEl.style.display = 'none';
+      });
+    }
+
+    // Solo en modo CREATE: lookup automatico al padron al ingresar cedula
+    if (!isCreate) return;
+
+    let lookupTimeout = null;
+    cedulaEl.addEventListener('input', (e) => {
+      // Auto-format mientras escribe
+      const raw = e.target.value.replace(/\D/g, '').slice(0, 11);
+      e.target.value = formatCedulaDR(raw);
+
+      clearTimeout(lookupTimeout);
+
+      if (raw.length < 11) {
+        statusEl.textContent = '';
+        statusEl.style.color = 'var(--gray-500)';
+        return;
+      }
+
+      if (!validateCedulaDR(raw)) {
+        statusEl.textContent = 'Cedula invalida (digito verificador)';
+        statusEl.style.color = 'var(--danger)';
+        return;
+      }
+
+      // Debounce 400ms para no martillar el API mientras escribe
+      lookupTimeout = setTimeout(() => lookupPadronCitizen(raw), 400);
+    });
+  }, 50);
+}
+
+async function lookupPadronCitizen(cedula) {
+  const statusEl = document.getElementById('cit-cedula-status');
+  const fnEl = document.getElementById('cit-firstName');
+  const lnEl = document.getElementById('cit-lastName');
+  const dobEl = document.getElementById('cit-dob');
+  const genEl = document.getElementById('cit-gender');
+  const provEl = document.getElementById('cit-padron-province');
+
+  if (!statusEl) return;
+  statusEl.textContent = 'Consultando padron electoral...';
+  statusEl.style.color = 'var(--primary)';
+
+  try {
+    const citizen = await api('/padron/citizens/' + encodeURIComponent(cedula));
+
+    // Auto-fill campos del padron
+    if (fnEl) fnEl.value = citizen.first_name || '';
+    if (lnEl) lnEl.value = citizen.last_name || '';
+    if (dobEl) dobEl.value = citizen.birth_date || '';
+    if (genEl) {
+      genEl.disabled = false;
+      genEl.value = citizen.sex_type === 'male' ? 'M' : (citizen.sex_type === 'female' ? 'F' : '');
+    }
+    if (provEl && citizen.province) provEl.value = citizen.province.name || '';
+
+    statusEl.textContent = '✓ ' + (citizen.first_name||'') + ' ' + (citizen.last_name||'') +
+      (citizen.birth_date ? ' · Nac: ' + citizen.birth_date : '') +
+      (citizen.province ? ' · ' + citizen.province.name : '');
+    statusEl.style.color = 'var(--success)';
+  } catch (err) {
+    statusEl.textContent = '✗ Cedula no encontrada en el padron electoral';
+    statusEl.style.color = 'var(--danger)';
+    if (fnEl) fnEl.value = '';
+    if (lnEl) lnEl.value = '';
+    if (dobEl) dobEl.value = '';
+    if (genEl) { genEl.value = ''; genEl.disabled = true; }
+    if (provEl) provEl.value = '';
+  }
 }
 
 async function deleteCitizen(item) {
