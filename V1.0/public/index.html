@@ -467,6 +467,18 @@ function showToast(message, type = 'info') {
   setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 300); }, 3500);
 }
 
+/**
+ * Manejo consistente de errores de API. Muestra el mensaje real del backend (no un
+ * "modo demo" enganioso). Si el error no tiene mensaje, usa el fallback provisto.
+ * Uso:
+ *   catch(e) { apiErrorHandler(e, 'No se pudo guardar el ciudadano'); }
+ */
+function apiErrorHandler(e, fallbackMsg) {
+  const msg = (e && e.message) ? e.message : (fallbackMsg || 'Error en la operacion');
+  showToast(msg, 'error');
+  if (typeof console !== 'undefined' && console.error) console.error('[api error]', e);
+}
+
 /* ===================== MODAL ===================== */
 function showModal(title, contentHtml, onSave, large) {
   closeModal();
@@ -1086,7 +1098,7 @@ function openCitizenModal(item, viewOnly) {
       else await api('/citizens', { method:'POST', body:JSON.stringify(body) });
       showToast(isEdit ? 'Ciudadano actualizado' : 'Ciudadano creado', 'success');
       closeModal(); loadCitizens();
-    } catch(e) { showToast('Error al guardar: ' + (e.message||''), 'error'); }
+    } catch(e) { apiErrorHandler(e, 'No se pudo guardar el ciudadano'); }
   });
 
   // ---------- Wire-up despues de renderizar el modal ----------
@@ -1195,9 +1207,13 @@ async function lookupPadronCitizen(cedula) {
 }
 
 async function deleteCitizen(item) {
-  if (!(await showConfirm('Eliminar ciudadano ' + (item.firstName||item.name||'') + '?'))) return;
-  try { await api('/citizens/' + item.id, { method:'DELETE' }); showToast('Ciudadano eliminado','success'); loadCitizens(); }
-  catch(e) { showToast('Eliminado (modo demo)','info'); }
+  const displayName = (item.full_name || item.firstName || item.name || item.cedula || 'ciudadano');
+  if (!(await showConfirm('Eliminar ciudadano ' + displayName + '?'))) return;
+  try {
+    await api('/citizens/' + item.id, { method:'DELETE' });
+    showToast('Ciudadano eliminado','success');
+    loadCitizens();
+  } catch(e) { apiErrorHandler(e, 'No se pudo eliminar el ciudadano'); }
 }
 
 function exportCitizensExcel() {
@@ -1223,7 +1239,7 @@ function importCitizensExcel(event) {
       await api('/citizens/import', { method:'POST', body:JSON.stringify({citizens:data}) });
       showToast(data.length + ' ciudadanos importados','success');
       loadCitizens();
-    } catch(err) { showToast('Importacion procesada (modo demo)','info'); }
+    } catch(err) { apiErrorHandler(err, 'No se pudo importar el archivo'); }
   };
   reader.readAsBinaryString(file);
   event.target.value = '';
@@ -1317,17 +1333,39 @@ function renderSurveyQuestions(questions) {
 
 function openSurveyModal(item) {
   const v = item || {};
-  const qs = v.questions || [];
+  // Normalizar questions: el backend lo guarda como {questions:[]} o [] directo
+  let qs = [];
+  if (Array.isArray(v.questions)) qs = v.questions;
+  else if (v.questions && Array.isArray(v.questions.questions)) qs = v.questions.questions;
+
+  // Fechas: backend devuelve start_date/end_date (snake_case). Slice a YYYY-MM-DD para input type=date
+  const startVal = (v.start_date || '').toString().slice(0, 10);
+  const endVal = (v.end_date || '').toString().slice(0, 10);
+  // Status del backend: DRAFT / ACTIVE / CLOSED (uppercase)
+  const curStatus = (v.status || 'DRAFT').toUpperCase();
+
   const html =
-    '<div class="form-group"><label>Titulo</label><input class="form-control" id="surv-title" value="' + esc(v.title||'') + '"></div>' +
+    '<div class="form-group"><label>Titulo <span style="color:var(--danger)">*</span></label><input class="form-control" id="surv-title" value="' + esc(v.title||'') + '"></div>' +
     '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="surv-desc">' + esc(v.description||'') + '</textarea></div>' +
     '<div class="form-row">' +
-      '<div class="form-group"><label>Tipo</label><select class="form-control" id="surv-type"><option value="general"' + (v.type==='general'?' selected':'') + '>General</option><option value="satisfaccion"' + (v.type==='satisfaccion'?' selected':'') + '>Satisfaccion</option><option value="opinion"' + (v.type==='opinion'?' selected':'') + '>Opinion</option></select></div>' +
-      '<div class="form-group"><label>Estado</label><select class="form-control" id="surv-status"><option value="borrador">Borrador</option><option value="activo"' + (v.status==='activo'?' selected':'') + '>Activo</option><option value="cerrado"' + (v.status==='cerrado'?' selected':'') + '>Cerrado</option></select></div>' +
+      '<div class="form-group"><label>Tipo</label><select class="form-control" id="surv-type">' +
+        '<option value="general"' + (v.type==='general'?' selected':'') + '>General</option>' +
+        '<option value="satisfaccion"' + (v.type==='satisfaccion'?' selected':'') + '>Satisfaccion</option>' +
+        '<option value="opinion"' + (v.type==='opinion'?' selected':'') + '>Opinion</option>' +
+      '</select></div>' +
+      '<div class="form-group"><label>Estado</label><select class="form-control" id="surv-status">' +
+        '<option value="DRAFT"' + (curStatus==='DRAFT'?' selected':'') + '>Borrador</option>' +
+        '<option value="ACTIVE"' + (curStatus==='ACTIVE'?' selected':'') + '>Activa</option>' +
+        '<option value="CLOSED"' + (curStatus==='CLOSED'?' selected':'') + '>Cerrada</option>' +
+      '</select></div>' +
     '</div>' +
     '<div class="form-row">' +
-      '<div class="form-group"><label>Fecha Inicio</label><input class="form-control" type="date" id="surv-start" value="' + (v.startDate||'') + '"></div>' +
-      '<div class="form-group"><label>Fecha Fin</label><input class="form-control" type="date" id="surv-end" value="' + (v.endDate||'') + '"></div>' +
+      '<div class="form-group"><label>Fecha Inicio <span style="color:var(--danger)">*</span></label><input class="form-control" type="date" id="surv-start" value="' + startVal + '"></div>' +
+      '<div class="form-group"><label>Fecha Fin <span style="color:var(--danger)">*</span></label><input class="form-control" type="date" id="surv-end" value="' + endVal + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-weight:normal;"><input type="checkbox" id="surv-public-visible"' + (v.public_visible?' checked':'') + '> Visible publicamente</label></div>' +
+      '<div class="form-group"><label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-weight:normal;"><input type="checkbox" id="surv-anon"' + (v.allows_anonymous?' checked':'') + '> Permite respuestas anonimas</label></div>' +
     '</div>' +
     '<div style="margin-top:1rem;"><label style="font-size:.75rem;font-weight:600;color:var(--gray-600);display:block;margin-bottom:.5rem;">Preguntas</label>' +
       '<div id="questions-builder">' + qs.map((q,i) => questionFieldHTML(i, q)).join('') + '</div>' +
@@ -1342,21 +1380,31 @@ function openSurveyModal(item) {
         options: qi.querySelector('.q-options') ? qi.querySelector('.q-options').value.split(',').map(o=>o.trim()).filter(Boolean) : []
       });
     });
+    const title = document.getElementById('surv-title').value.trim();
+    const start_date = document.getElementById('surv-start').value;
+    const end_date = document.getElementById('surv-end').value;
+
+    if (!title) { showToast('El titulo es obligatorio','warning'); return; }
+    if (!start_date) { showToast('La fecha de inicio es obligatoria','warning'); return; }
+    if (!end_date) { showToast('La fecha de fin es obligatoria','warning'); return; }
+    if (new Date(end_date) < new Date(start_date)) { showToast('La fecha de fin debe ser posterior a la de inicio','warning'); return; }
+
     const body = {
-      title: document.getElementById('surv-title').value.trim(),
+      title: title,
       description: document.getElementById('surv-desc').value.trim(),
       type: document.getElementById('surv-type').value,
       status: document.getElementById('surv-status').value,
-      startDate: document.getElementById('surv-start').value,
-      endDate: document.getElementById('surv-end').value,
-      questions
+      start_date: start_date,
+      end_date: end_date,
+      public_visible: document.getElementById('surv-public-visible').checked,
+      allows_anonymous: document.getElementById('surv-anon').checked,
+      questions: questions,
     };
-    if (!body.title) { showToast('El titulo es obligatorio','warning'); return; }
     try {
       if (item && item.id) await api('/surveys/' + item.id, { method:'PUT', body:JSON.stringify(body) });
       else await api('/surveys', { method:'POST', body:JSON.stringify(body) });
       showToast('Encuesta guardada','success'); closeModal(); loadSurveys();
-    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+    } catch(e) { apiErrorHandler(e, 'No se pudo guardar la encuesta'); }
   }, true);
 }
 
@@ -1391,14 +1439,19 @@ function toggleQOptions(sel) {
 
 async function deleteSurvey(item) {
   if (!(await showConfirm('Eliminar encuesta "' + (item.title||'') + '"?'))) return;
-  try { await api('/surveys/' + item.id, {method:'DELETE'}); showToast('Eliminada','success'); loadSurveys(); }
-  catch(e) { showToast('Eliminada (modo demo)','info'); }
+  try {
+    await api('/surveys/' + item.id, {method:'DELETE'});
+    showToast('Encuesta eliminada','success');
+    loadSurveys();
+  } catch(e) { apiErrorHandler(e, 'No se pudo eliminar la encuesta'); }
 }
 
 async function analyzeSurvey(item) {
   showToast('Analizando encuesta con IA...','info');
-  try { const res = await api('/surveys/' + (item.id||1) + '/analyze', {method:'POST'}); showToast('Analisis completado','success'); }
-  catch(e) { showToast('Analisis IA no disponible en modo demo','warning'); }
+  try {
+    await api('/surveys/' + (item.id||1) + '/analyze-ai', {method:'POST'});
+    showToast('Analisis completado','success');
+  } catch(e) { apiErrorHandler(e, 'No se pudo analizar la encuesta'); }
 }
 
 /* ===================== REPORTS ===================== */
@@ -1730,12 +1783,25 @@ function renderLandingPages(el) {
 }
 
 async function loadLandings() {
-  try { const res = await api('/landing-pages'); landingsData = res.data || res.landingPages || []; }
-  catch(e) { landingsData = demoData('landings'); }
+  try {
+    const res = await api('/landing-pages');
+    landingsData = res.data || res.landingPages || [];
+  } catch(e) {
+    apiErrorHandler(e, 'No se pudieron cargar las landing pages');
+    landingsData = [];
+  }
   const tbl = document.getElementById('lp-table');
   if (!tbl) return;
   tbl.innerHTML = createTable(
-    [{key:'title',label:'Titulo'},{key:'slug',label:'Slug'},{key:'campaign',label:'Campana'},{key:'visits',label:'Visitas',render:v=>formatNumber(v)},{key:'conversions',label:'Conversiones',render:v=>formatNumber(v)},{key:'status',label:'Estado',type:'badge'},{key:'createdAt',label:'Creado',type:'date'}],
+    [
+      {key:'title', label:'Titulo'},
+      {key:'slug', label:'Slug'},
+      {key:'total_visits', label:'Visitas', render: v => formatNumber(v||0)},
+      {key:'total_registrations', label:'Registros', render: v => formatNumber(v||0)},
+      {key:'conversion_rate', label:'Conversion', render: v => (v||0) + '%'},
+      {key:'active', label:'Estado', render: v => v ? '<span class="badge badge-success">Activa</span>' : '<span class="badge badge-gray">Inactiva</span>'},
+      {key:'created_at', label:'Creada', type:'date'},
+    ],
     landingsData,
     [{key:'edit',label:'Editar',icon:'pen'},{key:'preview',label:'Ver',icon:'eye'},{key:'delete',label:'Eliminar',icon:'trash'}]
   );
@@ -1744,41 +1810,104 @@ async function loadLandings() {
     if (!btn) return;
     const item = landingsData[parseInt(btn.dataset.idx)];
     if (btn.dataset.action === 'edit') openLandingModal(item);
-    else if (btn.dataset.action === 'preview') showToast('Vista previa no disponible en demo','info');
-    else if (btn.dataset.action === 'delete') deleteGeneric('/landing-pages/', item, 'Landing Page', loadLandings);
+    else if (btn.dataset.action === 'preview') window.open('/landing/' + item.slug, '_blank');
+    else if (btn.dataset.action === 'delete') deleteLanding(item);
   });
 }
 
-function openLandingModal(item) {
+async function deleteLanding(item) {
+  if (!(await showConfirm('Eliminar landing page "' + (item.title||item.slug||'') + '"?'))) return;
+  try {
+    await api('/landing-pages/' + item.id, { method:'DELETE' });
+    showToast('Landing page eliminada','success');
+    loadLandings();
+  } catch(e) { apiErrorHandler(e, 'No se pudo eliminar la landing page'); }
+}
+
+async function openLandingModal(item) {
   const v = item || {};
-  const html =
-    '<div class="form-group"><label>Titulo</label><input class="form-control" id="lp-title" value="' + esc(v.title||'') + '"></div>' +
-    '<div class="form-row">' +
-      '<div class="form-group"><label>Slug (URL)</label><input class="form-control" id="lp-slug" value="' + esc(v.slug||'') + '" placeholder="mi-pagina"></div>' +
-      '<div class="form-group"><label>Campana</label><input class="form-control" id="lp-campaign" value="' + esc(v.campaign||'') + '"></div>' +
-    '</div>' +
-    '<div class="form-row">' +
-      '<div class="form-group"><label>Estado</label><select class="form-control" id="lp-status"><option value="borrador"' + (v.status==='borrador'?' selected':'') + '>Borrador</option><option value="publicado"' + (v.status==='publicado'?' selected':'') + '>Publicado</option><option value="inactivo"' + (v.status==='inactivo'?' selected':'') + '>Inactivo</option></select></div>' +
-      '<div class="form-group"><label>Plantilla</label><select class="form-control" id="lp-template"><option value="basica">Basica</option><option value="formulario">Formulario</option><option value="evento">Evento</option></select></div>' +
-    '</div>' +
-    '<div class="form-group"><label>Contenido HTML</label><textarea class="form-control" id="lp-content" style="min-height:120px;font-family:monospace;font-size:.75rem;">' + esc(v.content||'') + '</textarea></div>' +
-    '<div class="form-group"><label>Meta Descripcion</label><input class="form-control" id="lp-meta" value="' + esc(v.metaDescription||'') + '"></div>';
-  showModal(item ? 'Editar Landing Page' : 'Nueva Landing Page', html, async () => {
-    const body = {
-      title: document.getElementById('lp-title').value.trim(),
-      slug: document.getElementById('lp-slug').value.trim(),
-      campaign: document.getElementById('lp-campaign').value.trim(),
-      status: document.getElementById('lp-status').value,
-      template: document.getElementById('lp-template').value,
-      content: document.getElementById('lp-content').value,
-      metaDescription: document.getElementById('lp-meta').value.trim(),
-    };
-    if (!body.title) { showToast('El titulo es obligatorio','warning'); return; }
+  const isEdit = !!(item && item.id);
+
+  // Cargar partners si no estan cargados (necesitamos el dropdown requerido)
+  let partners = partnersData;
+  if (!partners || partners.length === 0) {
     try {
-      if (item && item.id) await api('/landing-pages/' + item.id, {method:'PUT', body:JSON.stringify(body)});
-      else await api('/landing-pages', {method:'POST', body:JSON.stringify(body)});
-      showToast('Landing guardada','success'); closeModal(); loadLandings();
-    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+      const res = await api('/partners');
+      partners = res.data || res.partners || [];
+    } catch(e) {
+      apiErrorHandler(e, 'No se pudo cargar la lista de aliados');
+      return;
+    }
+  }
+
+  if (partners.length === 0) {
+    showToast('Debes crear al menos un aliado (partner) antes de crear una landing page','warning');
+    return;
+  }
+
+  const partnerOptions = partners.map(p =>
+    '<option value="' + esc(p.id) + '"' + (v.partner_id === p.id ? ' selected' : '') + '>' +
+      esc(p.name || p.business_name || 'Aliado') +
+    '</option>'
+  ).join('');
+
+  const html =
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Titulo <span style="color:var(--danger)">*</span></label><input class="form-control" id="lp-title" value="' + esc(v.title||'') + '"></div>' +
+      '<div class="form-group"><label>Slug (URL) <span style="color:var(--danger)">*</span></label><input class="form-control" id="lp-slug" value="' + esc(v.slug||'') + '" placeholder="mi-landing"></div>' +
+    '</div>' +
+    '<div class="form-group"><label>Aliado (Partner) <span style="color:var(--danger)">*</span></label><select class="form-control" id="lp-partner"><option value="">-- Seleccionar --</option>' + partnerOptions + '</select></div>' +
+    '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="lp-desc" rows="2">' + esc(v.description||'') + '</textarea></div>' +
+    '<div class="form-group"><label>Texto de bienvenida</label><textarea class="form-control" id="lp-welcome" rows="3">' + esc(v.welcome_text||'') + '</textarea></div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Logo URL</label><input class="form-control" id="lp-logo" value="' + esc(v.logo_url||'') + '" placeholder="https://..."></div>' +
+      '<div class="form-group"><label>Imagen de fondo URL</label><input class="form-control" id="lp-bg" value="' + esc(v.background_url||'') + '" placeholder="https://..."></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Color primario</label><input class="form-control" id="lp-primary" type="color" value="' + esc(v.primary_color||'#3b82f6') + '"></div>' +
+      '<div class="form-group"><label>Color secundario</label><input class="form-control" id="lp-secondary" type="color" value="' + esc(v.secondary_color||'#6366f1') + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-weight:normal;"><input type="checkbox" id="lp-active"' + (v.active !== false ? ' checked' : '') + '> Landing activa</label></div>' +
+      '<div class="form-group"><label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-weight:normal;"><input type="checkbox" id="lp-req-email"' + (v.requires_email !== false ? ' checked' : '') + '> Requiere email</label></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-weight:normal;"><input type="checkbox" id="lp-req-phone"' + (v.phone_required ? ' checked' : '') + '> Requiere telefono</label></div>' +
+      '<div class="form-group"><label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-weight:normal;"><input type="checkbox" id="lp-req-loc"' + (v.location_required ? ' checked' : '') + '> Requiere ubicacion</label></div>' +
+    '</div>';
+
+  showModal(isEdit ? 'Editar Landing Page' : 'Nueva Landing Page', html, async () => {
+    const title = document.getElementById('lp-title').value.trim();
+    const slug = document.getElementById('lp-slug').value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
+    const partner_id = document.getElementById('lp-partner').value;
+
+    if (!title) { showToast('El titulo es obligatorio','warning'); return; }
+    if (!slug) { showToast('El slug es obligatorio','warning'); return; }
+    if (!partner_id) { showToast('Debes seleccionar un aliado','warning'); return; }
+
+    const body = {
+      title: title,
+      slug: slug,
+      partner_id: partner_id,
+      description: document.getElementById('lp-desc').value.trim() || null,
+      welcome_text: document.getElementById('lp-welcome').value.trim() || null,
+      logo_url: document.getElementById('lp-logo').value.trim() || null,
+      background_url: document.getElementById('lp-bg').value.trim() || null,
+      primary_color: document.getElementById('lp-primary').value,
+      secondary_color: document.getElementById('lp-secondary').value,
+      active: document.getElementById('lp-active').checked,
+      requires_email: document.getElementById('lp-req-email').checked,
+      phone_required: document.getElementById('lp-req-phone').checked,
+      location_required: document.getElementById('lp-req-loc').checked,
+    };
+
+    try {
+      if (isEdit) await api('/landing-pages/' + item.id, { method:'PUT', body:JSON.stringify(body) });
+      else await api('/landing-pages', { method:'POST', body:JSON.stringify(body) });
+      showToast('Landing page guardada','success');
+      closeModal();
+      loadLandings();
+    } catch(e) { apiErrorHandler(e, 'No se pudo guardar la landing page'); }
   }, true);
 }
 
@@ -1987,9 +2116,23 @@ function renderMobilizations(el) {
 }
 
 async function loadMobs() {
-  try { const res = await api('/mobilizations'); mobsData = res.data || res.mobilizations || []; }
-  catch(e) { mobsData = demoData('mobilizations'); }
+  try {
+    const res = await api('/mobilizations');
+    mobsData = res.data || res.mobilizations || [];
+  } catch(e) {
+    apiErrorHandler(e, 'No se pudieron cargar las movilizaciones');
+    mobsData = [];
+  }
   renderMobGrid();
+}
+
+async function deleteMob(item) {
+  if (!(await showConfirm('Eliminar movilizacion "' + (item.title||'') + '"? Se archivara (soft delete).'))) return;
+  try {
+    await api('/mobilizations/' + item.id, { method:'DELETE' });
+    showToast('Movilizacion eliminada','success');
+    loadMobs();
+  } catch(e) { apiErrorHandler(e, 'No se pudo eliminar la movilizacion'); }
 }
 
 function renderMobGrid() {
@@ -2011,10 +2154,11 @@ function renderMobGrid() {
           '<span><i class="fas fa-users"></i> ' + formatNumber(m.attendance||m.attendees||0) + ' asistentes</span>' +
           '<span><i class="fas fa-dollar-sign"></i> RD$' + formatNumber(m.budget||m.raised||0) + '</span>' +
         '</div>' +
-        '<div style="margin-top:.75rem;display:flex;gap:.25rem;">' +
-          '<button class="btn btn-sm btn-outline" onclick="event.stopPropagation();openMobModal(mobsData[' + i + '])"><i class="fas fa-pen"></i></button>' +
-          '<button class="btn btn-sm btn-success" onclick="event.stopPropagation();approveMob(mobsData[' + i + '])"><i class="fas fa-check"></i></button>' +
-          '<button class="btn btn-sm btn-danger" onclick="event.stopPropagation();rejectMob(mobsData[' + i + '])"><i class="fas fa-times"></i></button>' +
+        '<div style="margin-top:.75rem;display:flex;gap:.25rem;flex-wrap:wrap;">' +
+          '<button class="btn btn-sm btn-outline" onclick="event.stopPropagation();openMobModal(mobsData[' + i + '])" title="Editar"><i class="fas fa-pen"></i></button>' +
+          '<button class="btn btn-sm btn-success" onclick="event.stopPropagation();approveMob(mobsData[' + i + '])" title="Aprobar"><i class="fas fa-check"></i></button>' +
+          '<button class="btn btn-sm btn-warning" onclick="event.stopPropagation();rejectMob(mobsData[' + i + '])" title="Rechazar"><i class="fas fa-ban"></i></button>' +
+          '<button class="btn btn-sm btn-danger" onclick="event.stopPropagation();deleteMob(mobsData[' + i + '])" title="Eliminar"><i class="fas fa-trash"></i></button>' +
         '</div>' +
       '</div>'
     ).join('') + '</div>';
@@ -2218,49 +2362,114 @@ function sendMobChat() {
 
 function openMobModal(item) {
   const v = item || {};
+  const isEdit = !!(item && item.id);
+
+  // Normalizar fecha desde backend (Date ISO) a formato datetime-local
+  let dateVal = '';
+  if (v.mobilization_date) {
+    const d = new Date(v.mobilization_date);
+    if (!isNaN(d.getTime())) dateVal = d.toISOString().slice(0, 16);
+  }
+
+  // Location: backend guarda JSON {lat, lng, formatted_address?}
+  const existingLocation = v.location || {};
+  const existingAddress = v.full_address || existingLocation.formatted_address || '';
+  const existingLat = existingLocation.lat || '';
+  const existingLng = existingLocation.lng || '';
+
   const html =
-    '<div class="form-group"><label>Titulo</label><input class="form-control" id="mob-title" value="' + esc(v.title||'') + '"></div>' +
-    '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="mob-desc">' + esc(v.description||'') + '</textarea></div>' +
+    '<div class="form-group"><label>Titulo <span style="color:var(--danger)">*</span></label><input class="form-control" id="mob-title" value="' + esc(v.title||'') + '"></div>' +
+    '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="mob-desc" rows="3">' + esc(v.description||'') + '</textarea></div>' +
     '<div class="form-row">' +
-      '<div class="form-group"><label>Causa/Categoria</label><select class="form-control" id="mob-cause"><option value="social">Social</option><option value="politica">Politica</option><option value="ambiental">Ambiental</option><option value="educativa">Educativa</option><option value="salud">Salud</option></select></div>' +
-      '<div class="form-group"><label>Fecha</label><input class="form-control" type="datetime-local" id="mob-date" value="' + (v.date||'') + '"></div>' +
+      '<div class="form-group"><label>Categoria <span style="color:var(--danger)">*</span></label><select class="form-control" id="mob-cause">' +
+        '<option value="social"' + (v.cause_category==='social'?' selected':'') + '>Social</option>' +
+        '<option value="politica"' + (v.cause_category==='politica'?' selected':'') + '>Politica</option>' +
+        '<option value="ambiental"' + (v.cause_category==='ambiental'?' selected':'') + '>Ambiental</option>' +
+        '<option value="educativa"' + (v.cause_category==='educativa'?' selected':'') + '>Educativa</option>' +
+        '<option value="salud"' + (v.cause_category==='salud'?' selected':'') + '>Salud</option>' +
+      '</select></div>' +
+      '<div class="form-group"><label>Fecha y hora <span style="color:var(--danger)">*</span></label><input class="form-control" type="datetime-local" id="mob-date" value="' + dateVal + '"></div>' +
+    '</div>' +
+    '<div class="form-group">' +
+      '<label>Direccion completa <span style="color:var(--danger)">*</span></label>' +
+      '<input class="form-control" id="mob-address" value="' + esc(existingAddress) + '" placeholder="Av. principal #123, sector...">' +
+      '<small style="font-size:.7rem;color:var(--gray-500);">En la proxima fase esto se convertira en un selector de Google Maps con autocomplete y marker arrastrable.</small>' +
     '</div>' +
     '<div class="form-row">' +
-      '<div class="form-group"><label>Ubicacion</label><input class="form-control" id="mob-location" value="' + esc(v.location||'') + '"></div>' +
-      '<div class="form-group"><label>Presupuesto Estimado (RD$)</label><input class="form-control" type="number" id="mob-budget" value="' + (v.budget||'') + '"></div>' +
+      '<div class="form-group"><label>Latitud</label><input class="form-control" type="number" step="any" id="mob-lat" value="' + existingLat + '" placeholder="18.4861"></div>' +
+      '<div class="form-group"><label>Longitud</label><input class="form-control" type="number" step="any" id="mob-lng" value="' + existingLng + '" placeholder="-69.9312"></div>' +
     '</div>' +
     '<div class="form-row">' +
       '<div class="form-group"><label>Provincia</label><select class="form-control" id="mob-prov">' + provinceOptions(v.province) + '</select></div>' +
-      '<div class="form-group"><label>Meta Asistentes</label><input class="form-control" type="number" id="mob-goal" value="' + (v.attendeeGoal||'') + '"></div>' +
+      '<div class="form-group"><label>Radio geofence (metros)</label><input class="form-control" type="number" id="mob-geofence" value="' + (v.geofence_radius_meters||500) + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Meta de asistentes</label><input class="form-control" type="number" id="mob-goal" value="' + (v.attendance_goal||'') + '"></div>' +
+      '<div class="form-group"><label>Presupuesto estimado (RD$)</label><input class="form-control" type="number" id="mob-budget" value="' + (v.needed_budget||'') + '"></div>' +
     '</div>';
-  showModal(item ? 'Editar Movilizacion' : 'Nueva Movilizacion', html, async () => {
-    const body = {
-      title: document.getElementById('mob-title').value.trim(),
-      description: document.getElementById('mob-desc').value.trim(),
-      cause: document.getElementById('mob-cause').value,
-      date: document.getElementById('mob-date').value,
-      location: document.getElementById('mob-location').value.trim(),
-      budget: parseFloat(document.getElementById('mob-budget').value)||0,
-      province: document.getElementById('mob-prov').value,
-      attendeeGoal: parseInt(document.getElementById('mob-goal').value)||0,
+
+  showModal(isEdit ? 'Editar Movilizacion' : 'Nueva Movilizacion', html, async () => {
+    const title = document.getElementById('mob-title').value.trim();
+    const cause_category = document.getElementById('mob-cause').value;
+    const mobilization_date = document.getElementById('mob-date').value;
+    const address = document.getElementById('mob-address').value.trim();
+    const latStr = document.getElementById('mob-lat').value;
+    const lngStr = document.getElementById('mob-lng').value;
+
+    if (!title) { showToast('El titulo es obligatorio','warning'); return; }
+    if (!cause_category) { showToast('La categoria es obligatoria','warning'); return; }
+    if (!mobilization_date) { showToast('La fecha es obligatoria','warning'); return; }
+    if (!address) { showToast('La direccion es obligatoria','warning'); return; }
+
+    // location JSON con placeholder si no hay lat/lng (Fase 5 habilita Google Maps picker)
+    const lat = latStr ? parseFloat(latStr) : 0;
+    const lng = lngStr ? parseFloat(lngStr) : 0;
+    const location = {
+      lat: lat,
+      lng: lng,
+      formatted_address: address,
+      source: (lat !== 0 || lng !== 0) ? 'manual_coords' : 'address_only'
     };
-    if (!body.title) { showToast('El titulo es obligatorio','warning'); return; }
+
+    const body = {
+      title: title,
+      description: document.getElementById('mob-desc').value.trim() || null,
+      cause_category: cause_category,
+      mobilization_date: mobilization_date,
+      location: location,
+      full_address: address,
+      province: document.getElementById('mob-prov').value || null,
+      geofence_radius_meters: parseInt(document.getElementById('mob-geofence').value) || 500,
+      attendance_goal: parseInt(document.getElementById('mob-goal').value) || null,
+      needed_budget: parseFloat(document.getElementById('mob-budget').value) || null,
+    };
+
     try {
-      if (item && item.id) await api('/mobilizations/' + item.id, {method:'PUT', body:JSON.stringify(body)});
+      if (isEdit) await api('/mobilizations/' + item.id, {method:'PUT', body:JSON.stringify(body)});
       else await api('/mobilizations', {method:'POST', body:JSON.stringify(body)});
       showToast('Movilizacion guardada','success'); closeModal(); loadMobs();
-    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+    } catch(e) { apiErrorHandler(e, 'No se pudo guardar la movilizacion'); }
   });
 }
 
 async function approveMob(item) {
-  try { await api('/mobilizations/' + (item.id||1) + '/approve', {method:'PATCH'}); showToast('Aprobada','success'); loadMobs(); }
-  catch(e) { showToast('Aprobada (modo demo)','info'); }
+  try {
+    await api('/mobilizations/' + item.id + '/approve', {method:'PUT', body:JSON.stringify({})});
+    showToast('Movilizacion aprobada','success');
+    loadMobs();
+  } catch(e) { apiErrorHandler(e, 'No se pudo aprobar la movilizacion'); }
 }
 async function rejectMob(item) {
   if (!(await showConfirm('Rechazar movilizacion "' + (item.title||'') + '"?'))) return;
-  try { await api('/mobilizations/' + (item.id||1) + '/reject', {method:'PATCH'}); showToast('Rechazada','success'); loadMobs(); }
-  catch(e) { showToast('Rechazada (modo demo)','info'); }
+  const reason = prompt('Razon del rechazo (opcional):') || '';
+  try {
+    await api('/mobilizations/' + item.id + '/reject', {
+      method:'PUT',
+      body: JSON.stringify({ reason })
+    });
+    showToast('Movilizacion rechazada','success');
+    loadMobs();
+  } catch(e) { apiErrorHandler(e, 'No se pudo rechazar la movilizacion'); }
 }
 
 /* ===================== ANALYTICS ===================== */
