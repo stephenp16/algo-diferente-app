@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cd /tmp)",
+      "Bash(unzip -o \"/c/Users/sperezespinosa/Downloads/APP_Registro_Ciudadano.zip\" -d APP_Registro_Ciudadano)",
+      "Bash(node -c routes/landingPages.js)",
+      "Bash(node -c routes/analytics.js)",
+      "Bash(node -c routes/biometric.js)",
+      "Bash(node -c routes/social.js)",
+      "Bash(node -c routes/chatbot.js)",
+      "Bash(node -c routes/mobilizations.js)",
+      "Bash(npm install:*)",
+      "Bash(node server.js)",
+      "Bash(echo \"EXIT CODE: $?\")",
+      "Bash(node -e \":*)",
+      "Bash(mysql --version)",
+      "Bash(sc query:*)",
+      "Bash(railway --version)",
+      "Bash(curl -s -X POST http://localhost:3000/api/auth/login -H \"Content-Type: application/json\" -d '{\"\"email\"\":\"\"admin@sistema.com\"\",\"\"password\"\":\"\"admin123\"\"}')",
+      "Bash(TOKEN=\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjMyZjJiMGQ4LWU4ZDUtNDRhMy05YTNlLTUwYjEwYzgwNDFiYSIsImVtYWlsIjoiYWRtaW5Ac2lzdGVtYS5jb20iLCJyb2xlIjoiU1VQRVJBRE1JTiIsImlhdCI6MTc3NTMzODcyNiwiZXhwIjoxNzc1NDI1MTI2fQ.-D8MdC6epNVinKvFAGbRAT1KWTkyTDjiaBRUZQyKa8I\")",
+      "Bash(__NEW_LINE_d9804218dacb9d36__ echo:*)",
+      "Bash(curl -s http://localhost:3000/api/dashboard/stats -H \"Authorization: Bearer $TOKEN\")",
+      "Bash(curl -s http://localhost:3000/api/citizens -H \"Authorization: Bearer $TOKEN\")",
+      "Bash(curl -s -X POST http://localhost:3000/api/auth/login -H \"Content-Type: application/json\" -d '{\"\"\"\"email\"\"\"\":\"\"\"\"admin@sistema.com\"\"\"\",\"\"\"\"password\"\"\"\":\"\"\"\"admin123\"\"\"\"}')",
+      "Bash(grep -n \"as: ''documentImages''\" routes/biometric.js)",
+      "Bash(gh auth:*)",
+      "Bash(git --version)",
+      "Bash(git config:*)"
+    ]
+  }
+}

@@ -1,0 +1,2884 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Registro Ciudadano RD</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.4/socket.io.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root {
+  --primary: #3b82f6;
+  --primary-dark: #2563eb;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --dark: #1e293b;
+  --dark-lighter: #334155;
+  --sidebar-w: 260px;
+  --topbar-h: 60px;
+  --bg: #f1f5f9;
+  --white: #ffffff;
+  --gray-100: #f1f5f9;
+  --gray-200: #e2e8f0;
+  --gray-300: #cbd5e1;
+  --gray-400: #94a3b8;
+  --gray-500: #64748b;
+  --gray-600: #475569;
+  --gray-700: #334155;
+  --gray-800: #1e293b;
+  --gray-900: #0f172a;
+  --radius: 8px;
+  --shadow: 0 1px 3px rgba(0,0,0,.1), 0 1px 2px rgba(0,0,0,.06);
+  --shadow-lg: 0 10px 15px -3px rgba(0,0,0,.1), 0 4px 6px -2px rgba(0,0,0,.05);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--gray-800); }
+a { text-decoration:none; color:inherit; }
+button { cursor:pointer; border:none; font-family:inherit; font-size:.875rem; }
+input,select,textarea { font-family:inherit; font-size:.875rem; }
+.hidden { display:none!important; }
+
+/* LOGIN */
+#login-page { display:flex; align-items:center; justify-content:center; min-height:100vh; background:linear-gradient(135deg, var(--dark) 0%, var(--primary-dark) 100%); }
+.login-card { background:var(--white); border-radius:var(--radius); padding:2.5rem; width:400px; max-width:90vw; box-shadow:var(--shadow-lg); }
+.login-card .logo { text-align:center; margin-bottom:1.5rem; }
+.login-card .logo i { font-size:2.5rem; color:var(--primary); }
+.login-card .logo h2 { color:var(--dark); margin-top:.5rem; font-size:1.25rem; }
+.login-card .form-group { margin-bottom:1rem; }
+.login-card label { display:block; margin-bottom:.25rem; font-size:.8rem; color:var(--gray-600); font-weight:600; }
+.login-card input { width:100%; padding:.6rem .75rem; border:1px solid var(--gray-300); border-radius:var(--radius); outline:none; transition:border .2s; }
+.login-card input:focus { border-color:var(--primary); }
+.login-card .btn-login { width:100%; padding:.7rem; background:var(--primary); color:#fff; border-radius:var(--radius); font-weight:600; font-size:.9rem; margin-top:.5rem; }
+.login-card .btn-login:hover { background:var(--primary-dark); }
+
+/* LAYOUT */
+#app-layout { display:flex; min-height:100vh; }
+
+/* SIDEBAR */
+.sidebar { width:var(--sidebar-w); background:var(--dark); color:#cbd5e1; display:flex; flex-direction:column; position:fixed; top:0; left:0; bottom:0; z-index:100; transition:transform .3s; }
+.sidebar .sidebar-logo { padding:1rem 1.25rem; display:flex; align-items:center; gap:.75rem; border-bottom:1px solid var(--dark-lighter); }
+.sidebar .sidebar-logo i { font-size:1.5rem; color:var(--primary); }
+.sidebar .sidebar-logo span { font-weight:700; font-size:1rem; color:#fff; }
+.sidebar-nav { flex:1; overflow-y:auto; padding:.5rem 0; }
+.sidebar-nav .nav-section { padding:.5rem 1.25rem .25rem; font-size:.65rem; text-transform:uppercase; letter-spacing:.05em; color:var(--gray-500); font-weight:600; }
+.sidebar-nav .nav-item { display:flex; align-items:center; gap:.75rem; padding:.55rem 1.25rem; color:#94a3b8; font-size:.8rem; cursor:pointer; transition:all .15s; border-left:3px solid transparent; }
+.sidebar-nav .nav-item:hover { background:rgba(255,255,255,.05); color:#e2e8f0; }
+.sidebar-nav .nav-item.active { background:rgba(59,130,246,.1); color:var(--primary); border-left-color:var(--primary); }
+.sidebar-nav .nav-item i { width:20px; text-align:center; font-size:.85rem; }
+.sidebar-user { padding:1rem 1.25rem; border-top:1px solid var(--dark-lighter); display:flex; align-items:center; gap:.75rem; }
+.sidebar-user .avatar { width:32px; height:32px; border-radius:50%; background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:.8rem; }
+.sidebar-user .info { flex:1; }
+.sidebar-user .info .name { font-size:.8rem; color:#e2e8f0; font-weight:600; }
+.sidebar-user .info .role { font-size:.65rem; color:var(--gray-500); }
+.sidebar-user .logout-btn { background:none; color:var(--gray-500); font-size:.9rem; padding:.25rem; }
+.sidebar-user .logout-btn:hover { color:var(--danger); }
+
+/* MAIN */
+.main-wrap { flex:1; margin-left:var(--sidebar-w); display:flex; flex-direction:column; min-height:100vh; }
+.topbar { height:var(--topbar-h); background:var(--white); display:flex; align-items:center; padding:0 1.5rem; gap:1rem; box-shadow:var(--shadow); position:sticky; top:0; z-index:50; }
+.topbar .hamburger { display:none; background:none; font-size:1.2rem; color:var(--gray-600); }
+.topbar .search-bar { flex:1; max-width:400px; position:relative; }
+.topbar .search-bar input { width:100%; padding:.5rem .75rem .5rem 2.25rem; border:1px solid var(--gray-200); border-radius:var(--radius); background:var(--gray-100); outline:none; }
+.topbar .search-bar input:focus { border-color:var(--primary); background:#fff; }
+.topbar .search-bar i { position:absolute; left:.75rem; top:50%; transform:translateY(-50%); color:var(--gray-400); font-size:.8rem; }
+.topbar .topbar-right { display:flex; align-items:center; gap:1rem; margin-left:auto; }
+.topbar .notif-btn { position:relative; background:none; font-size:1.1rem; color:var(--gray-600); }
+.topbar .notif-btn .badge { position:absolute; top:-4px; right:-6px; background:var(--danger); color:#fff; font-size:.6rem; width:16px; height:16px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; }
+.topbar .user-dropdown { display:flex; align-items:center; gap:.5rem; cursor:pointer; padding:.25rem .5rem; border-radius:var(--radius); }
+.topbar .user-dropdown:hover { background:var(--gray-100); }
+.topbar .user-dropdown .avatar-sm { width:30px; height:30px; border-radius:50%; background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:.7rem; }
+.content-area { flex:1; padding:1.5rem; }
+
+/* CARDS */
+.card { background:var(--white); border-radius:var(--radius); box-shadow:var(--shadow); padding:1.25rem; }
+.card-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:1rem; }
+.card-header h3 { font-size:1rem; font-weight:600; }
+
+/* KPI */
+.kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:1rem; margin-bottom:1.5rem; }
+.kpi-card { background:var(--white); border-radius:var(--radius); box-shadow:var(--shadow); padding:1.25rem; display:flex; align-items:center; gap:1rem; }
+.kpi-card .kpi-icon { width:48px; height:48px; border-radius:var(--radius); display:flex; align-items:center; justify-content:center; font-size:1.2rem; }
+.kpi-card .kpi-icon.blue { background:rgba(59,130,246,.1); color:var(--primary); }
+.kpi-card .kpi-icon.green { background:rgba(16,185,129,.1); color:var(--success); }
+.kpi-card .kpi-icon.yellow { background:rgba(245,158,11,.1); color:var(--warning); }
+.kpi-card .kpi-icon.red { background:rgba(239,68,68,.1); color:var(--danger); }
+.kpi-card .kpi-info h4 { font-size:1.5rem; font-weight:700; }
+.kpi-card .kpi-info p { font-size:.75rem; color:var(--gray-500); }
+
+/* TABLES */
+.table-wrap { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; font-size:.8rem; }
+table th { background:var(--gray-100); padding:.6rem .75rem; text-align:left; font-weight:600; color:var(--gray-600); white-space:nowrap; border-bottom:2px solid var(--gray-200); }
+table td { padding:.6rem .75rem; border-bottom:1px solid var(--gray-200); }
+table tbody tr:hover { background:var(--gray-100); }
+
+/* BADGES */
+.badge { display:inline-block; padding:.15rem .5rem; border-radius:9999px; font-size:.7rem; font-weight:600; }
+.badge-blue { background:rgba(59,130,246,.1); color:var(--primary); }
+.badge-green { background:rgba(16,185,129,.1); color:var(--success); }
+.badge-yellow { background:rgba(245,158,11,.1); color:var(--warning); }
+.badge-red { background:rgba(239,68,68,.1); color:var(--danger); }
+.badge-gray { background:var(--gray-200); color:var(--gray-600); }
+
+/* BUTTONS */
+.btn { display:inline-flex; align-items:center; gap:.4rem; padding:.5rem 1rem; border-radius:var(--radius); font-weight:600; font-size:.8rem; transition:all .15s; }
+.btn-primary { background:var(--primary); color:#fff; }
+.btn-primary:hover { background:var(--primary-dark); }
+.btn-success { background:var(--success); color:#fff; }
+.btn-success:hover { opacity:.9; }
+.btn-danger { background:var(--danger); color:#fff; }
+.btn-danger:hover { opacity:.9; }
+.btn-warning { background:var(--warning); color:#fff; }
+.btn-outline { background:transparent; border:1px solid var(--gray-300); color:var(--gray-600); }
+.btn-outline:hover { background:var(--gray-100); }
+.btn-sm { padding:.3rem .6rem; font-size:.75rem; }
+.btn-icon { padding:.35rem; width:30px; height:30px; display:inline-flex; align-items:center; justify-content:center; border-radius:var(--radius); }
+
+/* MODAL */
+.modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:200; display:flex; align-items:center; justify-content:center; }
+.modal { background:var(--white); border-radius:var(--radius); width:600px; max-width:90vw; max-height:85vh; display:flex; flex-direction:column; box-shadow:var(--shadow-lg); }
+.modal-lg { width:800px; }
+.modal-header { display:flex; align-items:center; justify-content:space-between; padding:1rem 1.25rem; border-bottom:1px solid var(--gray-200); }
+.modal-header h3 { font-size:1rem; font-weight:600; }
+.modal-header .close-btn { background:none; font-size:1.2rem; color:var(--gray-500); }
+.modal-body { padding:1.25rem; overflow-y:auto; flex:1; }
+.modal-footer { padding:.75rem 1.25rem; border-top:1px solid var(--gray-200); display:flex; justify-content:flex-end; gap:.5rem; }
+
+/* FORMS */
+.form-group { margin-bottom:.85rem; }
+.form-group label { display:block; margin-bottom:.2rem; font-size:.75rem; font-weight:600; color:var(--gray-600); }
+.form-control { width:100%; padding:.5rem .7rem; border:1px solid var(--gray-300); border-radius:var(--radius); outline:none; font-size:.8rem; }
+.form-control:focus { border-color:var(--primary); box-shadow:0 0 0 3px rgba(59,130,246,.1); }
+select.form-control { appearance:auto; }
+textarea.form-control { resize:vertical; min-height:80px; }
+.form-row { display:grid; grid-template-columns:1fr 1fr; gap:.85rem; }
+
+/* PAGINATION */
+.pagination { display:flex; align-items:center; justify-content:center; gap:.25rem; margin-top:1rem; }
+.pagination button { padding:.3rem .6rem; border:1px solid var(--gray-300); background:#fff; border-radius:var(--radius); font-size:.75rem; color:var(--gray-600); }
+.pagination button.active { background:var(--primary); color:#fff; border-color:var(--primary); }
+.pagination button:disabled { opacity:.5; cursor:not-allowed; }
+
+/* TOOLBAR */
+.toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin-bottom:1rem; }
+.toolbar .toolbar-title { font-size:1.1rem; font-weight:700; margin-right:auto; }
+.toolbar input, .toolbar select { padding:.45rem .65rem; border:1px solid var(--gray-300); border-radius:var(--radius); font-size:.8rem; outline:none; }
+.toolbar input:focus, .toolbar select:focus { border-color:var(--primary); }
+
+/* CHART */
+.chart-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:1rem; margin-bottom:1.5rem; }
+.chart-card { background:var(--white); border-radius:var(--radius); box-shadow:var(--shadow); padding:1rem; }
+.chart-card h4 { font-size:.85rem; font-weight:600; margin-bottom:.75rem; }
+.chart-card canvas { width:100%!important; max-height:280px; }
+
+/* TOAST */
+.toast-container { position:fixed; top:1rem; right:1rem; z-index:9999; display:flex; flex-direction:column; gap:.5rem; }
+.toast { padding:.75rem 1rem; border-radius:var(--radius); color:#fff; font-size:.8rem; display:flex; align-items:center; gap:.5rem; box-shadow:var(--shadow-lg); animation:slideIn .3s ease; min-width:280px; }
+.toast-success { background:var(--success); }
+.toast-error { background:var(--danger); }
+.toast-warning { background:var(--warning); }
+.toast-info { background:var(--primary); }
+@keyframes slideIn { from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1} }
+
+/* LOADING */
+.loading-overlay { position:fixed; inset:0; background:rgba(255,255,255,.7); z-index:300; display:flex; align-items:center; justify-content:center; }
+.spinner { width:40px; height:40px; border:4px solid var(--gray-300); border-top-color:var(--primary); border-radius:50%; animation:spin .6s linear infinite; }
+@keyframes spin { to{transform:rotate(360deg)} }
+
+/* TABS */
+.tabs { display:flex; gap:0; border-bottom:2px solid var(--gray-200); margin-bottom:1rem; }
+.tab-btn { padding:.5rem 1rem; font-size:.8rem; font-weight:600; color:var(--gray-500); background:none; border-bottom:2px solid transparent; margin-bottom:-2px; transition:all .15s; }
+.tab-btn.active { color:var(--primary); border-bottom-color:var(--primary); }
+.tab-btn:hover { color:var(--gray-700); }
+
+/* CHAT */
+.chat-container { display:flex; height:calc(100vh - var(--topbar-h) - 3rem); gap:1rem; }
+.chat-sidebar { width:280px; background:var(--white); border-radius:var(--radius); box-shadow:var(--shadow); display:flex; flex-direction:column; overflow:hidden; }
+.chat-sidebar .chat-list { flex:1; overflow-y:auto; }
+.chat-sidebar .chat-list-item { padding:.75rem 1rem; border-bottom:1px solid var(--gray-200); cursor:pointer; font-size:.8rem; }
+.chat-sidebar .chat-list-item:hover { background:var(--gray-100); }
+.chat-sidebar .chat-list-item.active { background:rgba(59,130,246,.05); border-left:3px solid var(--primary); }
+.chat-main { flex:1; background:var(--white); border-radius:var(--radius); box-shadow:var(--shadow); display:flex; flex-direction:column; }
+.chat-messages { flex:1; overflow-y:auto; padding:1rem; display:flex; flex-direction:column; gap:.75rem; }
+.chat-msg { max-width:70%; padding:.6rem .9rem; border-radius:var(--radius); font-size:.8rem; line-height:1.4; }
+.chat-msg.user { align-self:flex-end; background:var(--primary); color:#fff; border-bottom-right-radius:2px; }
+.chat-msg.bot { align-self:flex-start; background:var(--gray-200); color:var(--gray-800); border-bottom-left-radius:2px; }
+.chat-input { padding:.75rem 1rem; border-top:1px solid var(--gray-200); display:flex; gap:.5rem; }
+.chat-input input { flex:1; padding:.5rem .75rem; border:1px solid var(--gray-300); border-radius:var(--radius); outline:none; }
+.chat-input input:focus { border-color:var(--primary); }
+
+/* CONFIRM */
+.confirm-overlay { position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:250; display:flex; align-items:center; justify-content:center; }
+.confirm-box { background:#fff; border-radius:var(--radius); padding:1.5rem; width:380px; max-width:90vw; text-align:center; box-shadow:var(--shadow-lg); }
+.confirm-box p { margin-bottom:1.25rem; font-size:.9rem; }
+.confirm-box .btns { display:flex; gap:.5rem; justify-content:center; }
+
+/* QUICK ACTIONS */
+.quick-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:.75rem; }
+.quick-btn { background:var(--white); border:1px solid var(--gray-200); border-radius:var(--radius); padding:1rem; text-align:center; cursor:pointer; transition:all .15s; }
+.quick-btn:hover { border-color:var(--primary); box-shadow:var(--shadow); }
+.quick-btn i { font-size:1.5rem; color:var(--primary); margin-bottom:.5rem; display:block; }
+.quick-btn span { font-size:.8rem; font-weight:600; color:var(--gray-700); }
+
+/* DROPZONE */
+.dropzone { border:2px dashed var(--gray-300); border-radius:var(--radius); padding:2rem; text-align:center; color:var(--gray-500); cursor:pointer; transition:all .2s; }
+.dropzone:hover { border-color:var(--primary); color:var(--primary); }
+.dropzone i { font-size:2rem; margin-bottom:.5rem; display:block; }
+
+/* RESPONSIVE */
+@media(max-width:768px){
+  .sidebar { transform:translateX(-100%); }
+  .sidebar.open { transform:translateX(0); }
+  .main-wrap { margin-left:0; }
+  .topbar .hamburger { display:block; }
+  .form-row { grid-template-columns:1fr; }
+  .chart-grid { grid-template-columns:1fr; }
+  .chat-container { flex-direction:column; height:auto; }
+  .chat-sidebar { width:100%; max-height:200px; }
+}
+
+/* ===================== FLOATING CHATBOT WIDGET ===================== */
+.chatbot-fab {
+  position:fixed; bottom:1.5rem; right:1.5rem; z-index:8000;
+  width:60px; height:60px; border-radius:50%;
+  background:linear-gradient(135deg, var(--primary), #6366f1);
+  color:white; border:none; cursor:pointer;
+  box-shadow:0 4px 20px rgba(59,130,246,0.5);
+  display:flex; align-items:center; justify-content:center;
+  font-size:1.5rem; transition:all .3s;
+}
+.chatbot-fab:hover { transform:scale(1.1); box-shadow:0 6px 25px rgba(59,130,246,0.6); }
+.chatbot-fab.active { border-radius:12px; }
+.chatbot-fab .badge-dot {
+  position:absolute; top:2px; right:2px; width:14px; height:14px;
+  background:var(--success); border-radius:50%; border:2px solid white;
+}
+
+.chatbot-panel {
+  position:fixed; bottom:5.5rem; right:1.5rem; z-index:7999;
+  width:380px; height:520px; background:white;
+  border-radius:16px; box-shadow:0 10px 40px rgba(0,0,0,0.2);
+  display:none; flex-direction:column; overflow:hidden;
+}
+.chatbot-panel.open { display:flex; }
+.chatbot-panel-header {
+  background:linear-gradient(135deg, var(--primary), #6366f1);
+  color:white; padding:1rem 1.25rem;
+  display:flex; align-items:center; gap:.75rem;
+}
+.chatbot-panel-header .avatar {
+  width:40px; height:40px; border-radius:50%;
+  background:rgba(255,255,255,0.2); display:flex;
+  align-items:center; justify-content:center; font-size:1.2rem;
+}
+.chatbot-panel-header .info { flex:1; }
+.chatbot-panel-header .info h4 { margin:0; font-size:.9rem; font-weight:600; }
+.chatbot-panel-header .info span { font-size:.7rem; opacity:.8; }
+.chatbot-panel-header .close-chat {
+  background:none; border:none; color:white; cursor:pointer;
+  font-size:1.1rem; opacity:.7; transition:opacity .2s;
+}
+.chatbot-panel-header .close-chat:hover { opacity:1; }
+
+.chatbot-messages {
+  flex:1; overflow-y:auto; padding:1rem;
+  display:flex; flex-direction:column; gap:.75rem;
+  background:#f8fafc;
+}
+.chat-bubble {
+  max-width:80%; padding:.65rem 1rem; border-radius:12px;
+  font-size:.82rem; line-height:1.4; word-wrap:break-word;
+}
+.chat-bubble.bot {
+  align-self:flex-start; background:white;
+  border:1px solid var(--gray-200); border-bottom-left-radius:4px;
+}
+.chat-bubble.user {
+  align-self:flex-end; background:var(--primary);
+  color:white; border-bottom-right-radius:4px;
+}
+.chat-bubble .time {
+  display:block; font-size:.6rem; opacity:.6; margin-top:.25rem;
+}
+.typing-indicator {
+  display:flex; gap:4px; padding:.5rem; align-self:flex-start;
+}
+.typing-indicator span {
+  width:6px; height:6px; background:var(--gray-400); border-radius:50%;
+  animation:typing .8s infinite;
+}
+.typing-indicator span:nth-child(2) { animation-delay:.15s; }
+.typing-indicator span:nth-child(3) { animation-delay:.3s; }
+@keyframes typing { 0%,100%{opacity:.3;transform:translateY(0)} 50%{opacity:1;transform:translateY(-3px)} }
+
+.chatbot-input {
+  display:flex; gap:.5rem; padding:.75rem 1rem;
+  border-top:1px solid var(--gray-200); background:white;
+}
+.chatbot-input input {
+  flex:1; border:1px solid var(--gray-200); border-radius:20px;
+  padding:.5rem 1rem; font-size:.82rem; outline:none;
+  transition:border-color .2s;
+}
+.chatbot-input input:focus { border-color:var(--primary); }
+.chatbot-input button {
+  width:36px; height:36px; border-radius:50%;
+  background:var(--primary); color:white; border:none;
+  cursor:pointer; display:flex; align-items:center;
+  justify-content:center; font-size:.85rem; transition:background .2s;
+}
+.chatbot-input button:hover { background:#2563eb; }
+
+@media(max-width:480px) {
+  .chatbot-panel { width:calc(100vw - 2rem); right:1rem; bottom:5rem; height:60vh; }
+}
+</style>
+</head>
+<body>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toast-container"></div>
+
+<!-- Login Page -->
+<div id="login-page" class="hidden">
+  <div class="login-card">
+    <div class="logo">
+      <i class="fas fa-shield-halved"></i>
+      <h2>Registro Ciudadano RD</h2>
+      <p style="font-size:.75rem;color:var(--gray-500);margin-top:.25rem;">Panel de Administracion</p>
+    </div>
+    <div class="form-group">
+      <label>Correo Electronico</label>
+      <input type="email" id="login-email" placeholder="admin@ejemplo.com">
+    </div>
+    <div class="form-group">
+      <label>Contrasena</label>
+      <input type="password" id="login-password" placeholder="Ingrese su contrasena">
+    </div>
+    <button class="btn-login" id="login-btn">Iniciar Sesion</button>
+  </div>
+</div>
+
+<!-- App Layout -->
+<div id="app-layout" class="hidden">
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-logo">
+      <i class="fas fa-shield-halved"></i>
+      <span>Registro RD</span>
+    </div>
+    <nav class="sidebar-nav" id="sidebar-nav">
+      <div class="nav-section">Principal</div>
+      <div class="nav-item" data-route="#/dashboard"><i class="fas fa-chart-pie"></i>Dashboard</div>
+      <div class="nav-item" data-route="#/citizens"><i class="fas fa-users"></i>Ciudadanos</div>
+      <div class="nav-item" data-route="#/surveys"><i class="fas fa-poll"></i>Encuestas</div>
+      <div class="nav-item" data-route="#/reports"><i class="fas fa-flag"></i>Reportes</div>
+      <div class="nav-section">Afiliacion PED</div>
+      <div class="nav-item" data-route="#/members"><i class="fas fa-id-card"></i>Afiliados PED</div>
+      <div class="nav-section">Gestion</div>
+      <div class="nav-item" data-route="#/institutions"><i class="fas fa-building-columns"></i>Instituciones</div>
+      <div class="nav-item" data-route="#/partners"><i class="fas fa-handshake"></i>Aliados</div>
+      <div class="nav-item" data-route="#/landing-pages"><i class="fas fa-pager"></i>Landing Pages</div>
+      <div class="nav-item" data-route="#/mobilizations"><i class="fas fa-people-group"></i>Movilizaciones</div>
+      <div class="nav-section">Herramientas</div>
+      <div class="nav-item" data-route="#/analytics"><i class="fas fa-chart-line"></i>Analiticas</div>
+      <div class="nav-item" data-route="#/biometric"><i class="fas fa-fingerprint"></i>Biometricos</div>
+      <div class="nav-item" data-route="#/social"><i class="fas fa-share-nodes"></i>Redes Sociales</div>
+      <div class="nav-item" data-route="#/chatbot"><i class="fas fa-robot"></i>Chatbot</div>
+      <div class="nav-section">Sistema</div>
+      <div class="nav-item" data-route="#/admin"><i class="fas fa-cogs"></i>Administracion</div>
+      <div class="nav-item" data-route="#/notifications"><i class="fas fa-bell"></i>Notificaciones</div>
+      <div class="nav-item" data-route="#/settings"><i class="fas fa-sliders"></i>Configuracion</div>
+    </nav>
+    <div class="sidebar-user">
+      <div class="avatar" id="sidebar-avatar">A</div>
+      <div class="info">
+        <div class="name" id="sidebar-name">Admin</div>
+        <div class="role" id="sidebar-role">Administrador</div>
+      </div>
+      <button class="logout-btn" onclick="doLogout()" title="Cerrar sesion"><i class="fas fa-right-from-bracket"></i></button>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <div class="main-wrap">
+    <header class="topbar">
+      <button class="hamburger" id="hamburger-btn"><i class="fas fa-bars"></i></button>
+      <div class="search-bar">
+        <i class="fas fa-search"></i>
+        <input type="text" placeholder="Buscar..." id="global-search">
+      </div>
+      <div class="topbar-right">
+        <button class="notif-btn" onclick="navigate('#/notifications')">
+          <i class="fas fa-bell"></i>
+          <span class="badge" id="notif-badge" style="display:none;">0</span>
+        </button>
+        <div class="user-dropdown" id="user-dropdown">
+          <div class="avatar-sm" id="topbar-avatar">A</div>
+          <span style="font-size:.8rem;font-weight:600;" id="topbar-name">Admin</span>
+          <i class="fas fa-chevron-down" style="font-size:.6rem;color:var(--gray-400);"></i>
+        </div>
+      </div>
+    </header>
+    <main class="content-area" id="content-area"></main>
+  </div>
+</div>
+
+<script>
+/* ===================== STATE ===================== */
+const state = {
+  user: null,
+  token: null,
+  notifCount: 0,
+  charts: {}
+};
+
+const API_BASE = '/api';
+
+/* ===================== API HELPER ===================== */
+async function api(endpoint, options = {}) {
+  const url = API_BASE + endpoint;
+  const headers = { 'Content-Type': 'application/json' };
+  if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+  if (options.headers) Object.assign(headers, options.headers);
+  try {
+    const res = await fetch(url, { ...options, headers });
+    if (res.status === 401) { doLogout(); throw new Error('No autorizado'); }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Error en la peticion');
+    return data;
+  } catch (err) {
+    if (err.message !== 'No autorizado') showToast(err.message, 'error');
+    throw err;
+  }
+}
+
+/* ===================== TOAST ===================== */
+function showToast(message, type = 'info') {
+  const c = document.getElementById('toast-container');
+  const t = document.createElement('div');
+  t.className = 'toast toast-' + type;
+  const icons = { success:'check-circle', error:'times-circle', warning:'exclamation-triangle', info:'info-circle' };
+  t.innerHTML = '<i class="fas fa-' + (icons[type]||'info-circle') + '"></i><span>' + message + '</span>';
+  c.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 300); }, 3500);
+}
+
+/* ===================== MODAL ===================== */
+function showModal(title, contentHtml, onSave, large) {
+  closeModal();
+  const ov = document.createElement('div');
+  ov.className = 'modal-overlay';
+  ov.id = 'active-modal';
+  ov.innerHTML = '<div class="modal' + (large ? ' modal-lg' : '') + '">' +
+    '<div class="modal-header"><h3>' + title + '</h3><button class="close-btn" onclick="closeModal()"><i class="fas fa-times"></i></button></div>' +
+    '<div class="modal-body">' + contentHtml + '</div>' +
+    '<div class="modal-footer">' +
+      '<button class="btn btn-outline" onclick="closeModal()">Cancelar</button>' +
+      (onSave ? '<button class="btn btn-primary" id="modal-save-btn">Guardar</button>' : '') +
+    '</div></div>';
+  document.body.appendChild(ov);
+  ov.addEventListener('click', e => { if (e.target === ov) closeModal(); });
+  if (onSave) document.getElementById('modal-save-btn').addEventListener('click', onSave);
+}
+
+function closeModal() {
+  const m = document.getElementById('active-modal');
+  if (m) m.remove();
+}
+
+/* ===================== CONFIRM ===================== */
+function showConfirm(message) {
+  return new Promise(resolve => {
+    const ov = document.createElement('div');
+    ov.className = 'confirm-overlay';
+    ov.innerHTML = '<div class="confirm-box"><p>' + message + '</p><div class="btns">' +
+      '<button class="btn btn-outline" id="confirm-no">Cancelar</button>' +
+      '<button class="btn btn-danger" id="confirm-yes">Confirmar</button></div></div>';
+    document.body.appendChild(ov);
+    ov.querySelector('#confirm-yes').onclick = () => { ov.remove(); resolve(true); };
+    ov.querySelector('#confirm-no').onclick = () => { ov.remove(); resolve(false); };
+  });
+}
+
+/* ===================== LOADING ===================== */
+function showLoading() {
+  if (document.getElementById('loading-ov')) return;
+  const d = document.createElement('div');
+  d.className = 'loading-overlay';
+  d.id = 'loading-ov';
+  d.innerHTML = '<div class="spinner"></div>';
+  document.body.appendChild(d);
+}
+function hideLoading() {
+  const d = document.getElementById('loading-ov');
+  if (d) d.remove();
+}
+
+/* ===================== HELPERS ===================== */
+function formatDate(d) {
+  if (!d) return '-';
+  const dt = new Date(d);
+  return dt.toLocaleDateString('es-DO', { day:'2-digit', month:'2-digit', year:'numeric' });
+}
+function formatNumber(n) {
+  return (n || 0).toLocaleString('es-DO');
+}
+function statusBadge(status) {
+  const map = { activo:'badge-green', active:'badge-green', completado:'badge-blue', completed:'badge-blue',
+    pendiente:'badge-yellow', pending:'badge-yellow', inactivo:'badge-gray', inactive:'badge-gray',
+    rechazado:'badge-red', rejected:'badge-red', abierto:'badge-yellow', open:'badge-yellow',
+    cerrado:'badge-gray', closed:'badge-gray', en_proceso:'badge-blue', aprobado:'badge-green',
+    approved:'badge-green', publicado:'badge-green', borrador:'badge-gray', draft:'badge-gray',
+    urgente:'badge-red', alta:'badge-red', media:'badge-yellow', baja:'badge-green' };
+  const cls = map[(status||'').toLowerCase()] || 'badge-gray';
+  return '<span class="badge ' + cls + '">' + (status || '-') + '</span>';
+}
+function truncate(s, n) { return (s||'').length > n ? (s||'').substring(0, n) + '...' : (s||''); }
+function esc(s) { const d = document.createElement('div'); d.textContent = s||''; return d.innerHTML; }
+
+/* Table builder */
+function createTable(columns, data, actions) {
+  let h = '<div class="table-wrap"><table><thead><tr>';
+  columns.forEach(c => { h += '<th>' + c.label + '</th>'; });
+  if (actions) h += '<th>Acciones</th>';
+  h += '</tr></thead><tbody>';
+  if (!data || data.length === 0) {
+    h += '<tr><td colspan="' + (columns.length + (actions?1:0)) + '" style="text-align:center;padding:2rem;color:var(--gray-400);">Sin datos</td></tr>';
+  } else {
+    data.forEach((row, idx) => {
+      h += '<tr>';
+      columns.forEach(c => {
+        let v = row[c.key];
+        if (c.render) v = c.render(v, row);
+        else if (c.type === 'date') v = formatDate(v);
+        else if (c.type === 'badge') v = statusBadge(v);
+        else v = esc(v);
+        h += '<td>' + v + '</td>';
+      });
+      if (actions) {
+        h += '<td style="white-space:nowrap;">';
+        actions.forEach(a => {
+          h += '<button class="btn-icon btn-sm btn-outline" style="margin-right:4px;" data-action="' + a.key + '" data-idx="' + idx + '" title="' + a.label + '"><i class="fas fa-' + a.icon + '"></i></button>';
+        });
+        h += '</td>';
+      }
+      h += '</tr>';
+    });
+  }
+  h += '</tbody></table></div>';
+  return h;
+}
+
+function createPagination(meta) {
+  if (!meta || !meta.totalPages || meta.totalPages <= 1) return '';
+  let h = '<div class="pagination">';
+  h += '<button ' + (meta.page <= 1 ? 'disabled' : '') + ' data-page="' + (meta.page-1) + '"><i class="fas fa-chevron-left"></i></button>';
+  for (let i = 1; i <= meta.totalPages; i++) {
+    if (meta.totalPages > 7 && Math.abs(i - meta.page) > 2 && i !== 1 && i !== meta.totalPages) {
+      if (i === 2 || i === meta.totalPages - 1) h += '<button disabled>...</button>';
+      continue;
+    }
+    h += '<button class="' + (i === meta.page ? 'active' : '') + '" data-page="' + i + '">' + i + '</button>';
+  }
+  h += '<button ' + (meta.page >= meta.totalPages ? 'disabled' : '') + ' data-page="' + (meta.page+1) + '"><i class="fas fa-chevron-right"></i></button>';
+  h += '</div>';
+  return h;
+}
+
+const PROVINCES_RD = ['Azua','Bahoruco','Barahona','Dajabon','Distrito Nacional','Duarte','El Seibo','Elias Pina','Espaillat','Hato Mayor','Hermanas Mirabal','Independencia','La Altagracia','La Romana','La Vega','Maria Trinidad Sanchez','Monsenor Nouel','Monte Cristi','Monte Plata','Pedernales','Peravia','Puerto Plata','Samana','San Cristobal','San Jose de Ocoa','San Juan','San Pedro de Macoris','Sanchez Ramirez','Santiago','Santiago Rodriguez','Santo Domingo','Valverde'];
+
+function provinceOptions(selected) {
+  return '<option value="">Todas</option>' + PROVINCES_RD.map(p => '<option value="' + p + '"' + (selected===p?' selected':'') + '>' + p + '</option>').join('');
+}
+
+/* ===================== ROUTER ===================== */
+function navigate(hash) { window.location.hash = hash; }
+
+function handleRoute() {
+  const hash = window.location.hash || '#/login';
+  const loginPage = document.getElementById('login-page');
+  const appLayout = document.getElementById('app-layout');
+
+  if (!state.token && hash !== '#/login') { navigate('#/login'); return; }
+  if (state.token && hash === '#/login') { navigate('#/dashboard'); return; }
+
+  if (hash === '#/login') {
+    loginPage.classList.remove('hidden');
+    appLayout.classList.add('hidden');
+    return;
+  }
+
+  loginPage.classList.add('hidden');
+  appLayout.classList.remove('hidden');
+
+  // Update active nav
+  document.querySelectorAll('.nav-item').forEach(n => {
+    n.classList.toggle('active', n.dataset.route === hash);
+  });
+
+  // Destroy old charts
+  Object.values(state.charts).forEach(c => { try { c.destroy(); } catch(e){} });
+  state.charts = {};
+
+  const content = document.getElementById('content-area');
+  const route = hash.replace('#/', '');
+
+  const renderers = {
+    'dashboard': renderDashboard,
+    'citizens': renderCitizens,
+    'surveys': renderSurveys,
+    'reports': renderReports,
+    'institutions': renderInstitutions,
+    'partners': renderPartners,
+    'landing-pages': renderLandingPages,
+    'mobilizations': renderMobilizations,
+    'members': renderMembers,
+    'analytics': renderAnalytics,
+    'biometric': renderBiometric,
+    'social': renderSocial,
+    'chatbot': renderChatbot,
+    'admin': renderAdmin,
+    'notifications': renderNotifications,
+    'settings': renderSettings,
+  };
+
+  const fn = renderers[route];
+  if (fn) fn(content);
+  else { content.innerHTML = '<div class="card" style="text-align:center;padding:3rem;"><h3>Pagina no encontrada</h3></div>'; }
+}
+
+/* ===================== AUTH ===================== */
+function initAuth() {
+  const token = localStorage.getItem('rc_token');
+  const user = localStorage.getItem('rc_user');
+  if (token && user) {
+    state.token = token;
+    try { state.user = JSON.parse(user); } catch(e) { state.user = { name:'Admin', email:'admin@registro.gob.do', role:'admin' }; }
+    updateUserUI();
+  }
+}
+
+function updateUserUI() {
+  if (!state.user) return;
+  const initial = (state.user.name || 'A')[0].toUpperCase();
+  document.getElementById('sidebar-avatar').textContent = initial;
+  document.getElementById('sidebar-name').textContent = state.user.name || 'Admin';
+  document.getElementById('sidebar-role').textContent = state.user.role || 'Administrador';
+  document.getElementById('topbar-avatar').textContent = initial;
+  document.getElementById('topbar-name').textContent = state.user.name || 'Admin';
+}
+
+function doLogout() {
+  state.token = null;
+  state.user = null;
+  localStorage.removeItem('rc_token');
+  localStorage.removeItem('rc_user');
+  navigate('#/login');
+}
+
+document.getElementById('login-btn').addEventListener('click', async () => {
+  const email = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  if (!email || !password) { showToast('Ingrese correo y contrasena', 'warning'); return; }
+  showLoading();
+  try {
+    const data = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    state.token = data.token || data.data?.token || 'demo-token';
+    state.user = data.user || data.data?.user || { name:'Admin', email, role:'admin' };
+    localStorage.setItem('rc_token', state.token);
+    localStorage.setItem('rc_user', JSON.stringify(state.user));
+    updateUserUI();
+    showToast('Bienvenido, ' + state.user.name, 'success');
+    navigate('#/dashboard');
+  } catch(e) {
+    // Demo fallback
+    state.token = 'demo-token';
+    state.user = { name:'Admin Demo', email, role:'admin' };
+    localStorage.setItem('rc_token', state.token);
+    localStorage.setItem('rc_user', JSON.stringify(state.user));
+    updateUserUI();
+    showToast('Modo demo activado', 'info');
+    navigate('#/dashboard');
+  } finally { hideLoading(); }
+});
+
+document.getElementById('login-password').addEventListener('keydown', e => { if(e.key==='Enter') document.getElementById('login-btn').click(); });
+
+/* ===================== SIDEBAR TOGGLE ===================== */
+document.getElementById('hamburger-btn').addEventListener('click', () => {
+  document.getElementById('sidebar').classList.toggle('open');
+});
+document.querySelectorAll('.nav-item').forEach(n => {
+  n.addEventListener('click', () => { navigate(n.dataset.route); document.getElementById('sidebar').classList.remove('open'); });
+});
+
+/* ===================== SOCKET.IO ===================== */
+let socket = null;
+function initSocket() {
+  try {
+    socket = io({ auth: { token: state.token } });
+    socket.on('connect', () => console.log('Socket conectado'));
+    socket.on('new_report', d => { showToast('Nuevo reporte: ' + (d.description||'').substring(0,40), 'info'); incrementNotif(); });
+    socket.on('report_status_changed', d => { showToast('Reporte #' + d.id + ' actualizado a ' + d.status, 'info'); });
+    socket.on('mob_chat_new', d => { showToast('Nuevo mensaje en movilizacion', 'info'); });
+    socket.on('notification', d => { showToast(d.message || 'Nueva notificacion', 'info'); incrementNotif(); });
+  } catch(e) { console.log('Socket.IO no disponible'); }
+}
+function incrementNotif() {
+  state.notifCount++;
+  const b = document.getElementById('notif-badge');
+  b.style.display = 'flex';
+  b.textContent = state.notifCount;
+}
+
+/* ===================== DASHBOARD ===================== */
+function renderDashboard(el) {
+  el.innerHTML =
+    '<div class="kpi-grid">' +
+      '<div class="kpi-card"><div class="kpi-icon blue"><i class="fas fa-users"></i></div><div class="kpi-info"><h4 id="kpi-citizens">0</h4><p>Total Ciudadanos</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon yellow"><i class="fas fa-flag"></i></div><div class="kpi-info"><h4 id="kpi-reports">0</h4><p>Reportes Activos</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon green"><i class="fas fa-poll"></i></div><div class="kpi-info"><h4 id="kpi-surveys">0</h4><p>Encuestas</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon red"><i class="fas fa-people-group"></i></div><div class="kpi-info"><h4 id="kpi-mobs">0</h4><p>Movilizaciones</p></div></div>' +
+    '</div>' +
+    '<div class="chart-grid">' +
+      '<div class="chart-card"><h4>Registros Ultimos 30 Dias</h4><canvas id="chart-reg"></canvas></div>' +
+      '<div class="chart-card"><h4>Reportes por Estado</h4><canvas id="chart-status"></canvas></div>' +
+    '</div>' +
+    '<div class="chart-grid">' +
+      '<div class="chart-card"><h4>Ciudadanos por Provincia (Top 10)</h4><canvas id="chart-prov"></canvas></div>' +
+      '<div class="card"><h4 style="font-size:.85rem;font-weight:600;margin-bottom:.75rem;">Acciones Rapidas</h4><div class="quick-grid">' +
+        '<div class="quick-btn" onclick="navigate(\'#/citizens\')"><i class="fas fa-user-plus"></i><span>Nuevo Ciudadano</span></div>' +
+        '<div class="quick-btn" onclick="navigate(\'#/surveys\')"><i class="fas fa-poll"></i><span>Nueva Encuesta</span></div>' +
+        '<div class="quick-btn" onclick="navigate(\'#/reports\')"><i class="fas fa-flag"></i><span>Nuevo Reporte</span></div>' +
+        '<div class="quick-btn" onclick="navigate(\'#/mobilizations\')"><i class="fas fa-people-group"></i><span>Nueva Movilizacion</span></div>' +
+      '</div></div>' +
+    '</div>' +
+    '<div class="card" style="margin-top:1rem;"><div class="card-header"><h3>Actividad Reciente</h3></div><div id="recent-table"></div></div>';
+
+  loadDashboardData();
+}
+
+async function loadDashboardData() {
+  try {
+    const data = await api('/dashboard/stats');
+    const s = data.data || data;
+    document.getElementById('kpi-citizens').textContent = formatNumber(s.totalCitizens || s.citizens || 0);
+    document.getElementById('kpi-reports').textContent = formatNumber(s.activeReports || s.reports || 0);
+    document.getElementById('kpi-surveys').textContent = formatNumber(s.totalSurveys || s.surveys || 0);
+    document.getElementById('kpi-mobs').textContent = formatNumber(s.totalMobilizations || s.mobilizations || 0);
+  } catch(e) {
+    document.getElementById('kpi-citizens').textContent = formatNumber(12458);
+    document.getElementById('kpi-reports').textContent = formatNumber(342);
+    document.getElementById('kpi-surveys').textContent = formatNumber(28);
+    document.getElementById('kpi-mobs').textContent = formatNumber(15);
+  }
+
+  // Charts with demo data
+  const last30 = Array.from({length:30}, (_,i) => { const d = new Date(); d.setDate(d.getDate()-29+i); return d.toLocaleDateString('es-DO',{day:'2-digit',month:'short'}); });
+  const regData = Array.from({length:30}, () => Math.floor(Math.random()*80)+20);
+  state.charts.reg = new Chart(document.getElementById('chart-reg'), {
+    type:'line', data:{ labels:last30, datasets:[{label:'Registros', data:regData, borderColor:'#3b82f6', backgroundColor:'rgba(59,130,246,.1)', fill:true, tension:.4}] },
+    options:{ responsive:true, plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true}} }
+  });
+
+  state.charts.status = new Chart(document.getElementById('chart-status'), {
+    type:'doughnut', data:{ labels:['Abierto','En Proceso','Cerrado','Rechazado'], datasets:[{data:[120,85,95,42], backgroundColor:['#f59e0b','#3b82f6','#10b981','#ef4444']}] },
+    options:{ responsive:true, plugins:{legend:{position:'bottom'}} }
+  });
+
+  const provLabels = ['Santo Domingo','Santiago','Distrito Nacional','La Vega','San Cristobal','Puerto Plata','La Romana','Duarte','San Pedro','Espaillat'];
+  const provData = [3200,1800,1650,980,870,760,650,580,520,480];
+  state.charts.prov = new Chart(document.getElementById('chart-prov'), {
+    type:'bar', data:{ labels:provLabels, datasets:[{label:'Ciudadanos', data:provData, backgroundColor:'#3b82f6'}] },
+    options:{ responsive:true, indexAxis:'y', plugins:{legend:{display:false}} }
+  });
+
+  // Recent activity
+  const acts = [
+    {action:'Nuevo ciudadano registrado', user:'Maria Lopez', date:new Date()},
+    {action:'Reporte actualizado #234', user:'Carlos Reyes', date:new Date(Date.now()-3600000)},
+    {action:'Encuesta completada', user:'Ana Mejia', date:new Date(Date.now()-7200000)},
+    {action:'Movilizacion aprobada', user:'Admin', date:new Date(Date.now()-10800000)},
+    {action:'Nuevo reporte creado #235', user:'Pedro Santos', date:new Date(Date.now()-14400000)},
+  ];
+  const tbl = document.getElementById('recent-table');
+  if (tbl) tbl.innerHTML = createTable(
+    [{key:'action',label:'Accion'},{key:'user',label:'Usuario'},{key:'date',label:'Fecha',type:'date'}],
+    acts
+  );
+}
+
+/* ===================== CITIZENS ===================== */
+let citizenPage = 1;
+let citizenSearch = '';
+let citizenProvince = '';
+let citizenStatus = '';
+let citizensData = [];
+
+function renderCitizens(el) {
+  el.innerHTML =
+    '<div class="toolbar">' +
+      '<span class="toolbar-title">Ciudadanos</span>' +
+      '<input type="text" placeholder="Buscar por nombre o cedula..." id="citizen-search" style="width:220px;" value="' + esc(citizenSearch) + '">' +
+      '<select id="citizen-prov-filter"><option value="">Provincia</option>' + PROVINCES_RD.map(p=>'<option value="'+p+'"'+(citizenProvince===p?' selected':'')+'>'+p+'</option>').join('') + '</select>' +
+      '<select id="citizen-status-filter"><option value="">Estado</option><option value="activo"' + (citizenStatus==='activo'?' selected':'') + '>Activo</option><option value="inactivo"' + (citizenStatus==='inactivo'?' selected':'') + '>Inactivo</option><option value="pendiente"' + (citizenStatus==='pendiente'?' selected':'') + '>Pendiente</option></select>' +
+      '<button class="btn btn-primary" onclick="openCitizenModal()"><i class="fas fa-plus"></i> Nuevo Ciudadano</button>' +
+      '<button class="btn btn-success" onclick="exportCitizensExcel()"><i class="fas fa-file-excel"></i> Exportar Excel</button>' +
+      '<label class="btn btn-outline" style="cursor:pointer;"><i class="fas fa-upload"></i> Importar<input type="file" accept=".xlsx,.xls" style="display:none;" onchange="importCitizensExcel(event)"></label>' +
+    '</div>' +
+    '<div class="card"><div id="citizens-table"></div><div id="citizens-pagination"></div></div>';
+
+  document.getElementById('citizen-search').addEventListener('input', debounce(e => { citizenSearch = e.target.value; citizenPage = 1; loadCitizens(); }, 400));
+  document.getElementById('citizen-prov-filter').addEventListener('change', e => { citizenProvince = e.target.value; citizenPage = 1; loadCitizens(); });
+  document.getElementById('citizen-status-filter').addEventListener('change', e => { citizenStatus = e.target.value; citizenPage = 1; loadCitizens(); });
+  loadCitizens();
+}
+
+async function loadCitizens() {
+  const params = new URLSearchParams({ page: citizenPage, limit: 15 });
+  if (citizenSearch) params.set('search', citizenSearch);
+  if (citizenProvince) params.set('province', citizenProvince);
+  if (citizenStatus) params.set('status', citizenStatus);
+  try {
+    const res = await api('/citizens?' + params);
+    citizensData = res.data || res.citizens || [];
+    const meta = res.meta || res.pagination || { page: citizenPage, totalPages: Math.ceil((res.total||citizensData.length)/15) };
+    renderCitizensTable(citizensData, meta);
+  } catch(e) {
+    citizensData = demoData('citizens');
+    renderCitizensTable(citizensData, { page:1, totalPages:1 });
+  }
+}
+
+function renderCitizensTable(data, meta) {
+  const cols = [
+    {key:'cedula',label:'Cedula'},
+    {key:'name',label:'Nombre', render:(v,r)=> esc((r.firstName||r.name||'') + ' ' + (r.lastName||''))},
+    {key:'email',label:'Email'},
+    {key:'phone',label:'Telefono'},
+    {key:'province',label:'Provincia'},
+    {key:'status',label:'Estado',type:'badge'},
+    {key:'createdAt',label:'Fecha Registro',type:'date'}
+  ];
+  const actions = [
+    {key:'edit',label:'Editar',icon:'pen'},
+    {key:'view',label:'Ver',icon:'eye'},
+    {key:'delete',label:'Eliminar',icon:'trash'}
+  ];
+  const tbl = document.getElementById('citizens-table');
+  if (tbl) {
+    tbl.innerHTML = createTable(cols, data, actions);
+    tbl.addEventListener('click', e => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      const idx = parseInt(btn.dataset.idx);
+      const item = data[idx];
+      if (btn.dataset.action === 'edit') openCitizenModal(item);
+      else if (btn.dataset.action === 'view') openCitizenModal(item, true);
+      else if (btn.dataset.action === 'delete') deleteCitizen(item);
+    });
+  }
+  const pg = document.getElementById('citizens-pagination');
+  if (pg) {
+    pg.innerHTML = createPagination(meta);
+    pg.addEventListener('click', e => {
+      const btn = e.target.closest('[data-page]');
+      if (btn && !btn.disabled) { citizenPage = parseInt(btn.dataset.page); loadCitizens(); }
+    });
+  }
+}
+
+function openCitizenModal(item, viewOnly) {
+  const v = item || {};
+  const title = viewOnly ? 'Detalle Ciudadano' : (item ? 'Editar Ciudadano' : 'Nuevo Ciudadano');
+  const dis = viewOnly ? 'disabled' : '';
+  const html =
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Cedula</label><input class="form-control" id="cit-cedula" value="' + esc(v.cedula||'') + '" ' + dis + ' placeholder="000-0000000-0"></div>' +
+      '<div class="form-group"><label>Nombre</label><input class="form-control" id="cit-firstName" value="' + esc(v.firstName||v.name||'') + '" ' + dis + '></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Apellido</label><input class="form-control" id="cit-lastName" value="' + esc(v.lastName||'') + '" ' + dis + '></div>' +
+      '<div class="form-group"><label>Email</label><input class="form-control" id="cit-email" type="email" value="' + esc(v.email||'') + '" ' + dis + '></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Telefono</label><input class="form-control" id="cit-phone" value="' + esc(v.phone||'') + '" ' + dis + '></div>' +
+      '<div class="form-group"><label>Provincia</label><select class="form-control" id="cit-province" ' + dis + '>' + provinceOptions(v.province) + '</select></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Direccion</label><input class="form-control" id="cit-address" value="' + esc(v.address||'') + '" ' + dis + '></div>' +
+      '<div class="form-group"><label>Fecha Nacimiento</label><input class="form-control" id="cit-dob" type="date" value="' + (v.dateOfBirth||v.dob||'') + '" ' + dis + '></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Genero</label><select class="form-control" id="cit-gender" ' + dis + '><option value="">Seleccionar</option><option value="M"' + (v.gender==='M'?' selected':'') + '>Masculino</option><option value="F"' + (v.gender==='F'?' selected':'') + '>Femenino</option></select></div>' +
+      '<div class="form-group"><label>Estado</label><select class="form-control" id="cit-status" ' + dis + '><option value="activo"' + (v.status==='activo'?' selected':'') + '>Activo</option><option value="inactivo"' + (v.status==='inactivo'?' selected':'') + '>Inactivo</option><option value="pendiente"' + (v.status==='pendiente'?' selected':'') + '>Pendiente</option></select></div>' +
+    '</div>';
+  showModal(title, html, viewOnly ? null : async () => {
+    const body = {
+      cedula: document.getElementById('cit-cedula').value.trim(),
+      firstName: document.getElementById('cit-firstName').value.trim(),
+      lastName: document.getElementById('cit-lastName').value.trim(),
+      email: document.getElementById('cit-email').value.trim(),
+      phone: document.getElementById('cit-phone').value.trim(),
+      province: document.getElementById('cit-province').value,
+      address: document.getElementById('cit-address').value.trim(),
+      dateOfBirth: document.getElementById('cit-dob').value,
+      gender: document.getElementById('cit-gender').value,
+      status: document.getElementById('cit-status').value,
+    };
+    if (!body.cedula || !body.firstName) { showToast('Cedula y nombre son obligatorios','warning'); return; }
+    try {
+      if (item && item.id) await api('/citizens/' + item.id, { method:'PUT', body:JSON.stringify(body) });
+      else await api('/citizens', { method:'POST', body:JSON.stringify(body) });
+      showToast(item ? 'Ciudadano actualizado' : 'Ciudadano creado', 'success');
+      closeModal(); loadCitizens();
+    } catch(e) { showToast('Guardado (modo demo)', 'info'); closeModal(); }
+  });
+}
+
+async function deleteCitizen(item) {
+  if (!(await showConfirm('Eliminar ciudadano ' + (item.firstName||item.name||'') + '?'))) return;
+  try { await api('/citizens/' + item.id, { method:'DELETE' }); showToast('Ciudadano eliminado','success'); loadCitizens(); }
+  catch(e) { showToast('Eliminado (modo demo)','info'); }
+}
+
+function exportCitizensExcel() {
+  const data = citizensData.map(c => ({
+    Cedula: c.cedula, Nombre: (c.firstName||c.name||'') + ' ' + (c.lastName||''),
+    Email: c.email, Telefono: c.phone, Provincia: c.province, Estado: c.status, Fecha: formatDate(c.createdAt)
+  }));
+  const ws = XLSX.utils.json_to_sheet(data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Ciudadanos');
+  XLSX.writeFile(wb, 'ciudadanos_' + new Date().toISOString().split('T')[0] + '.xlsx');
+  showToast('Excel exportado','success');
+}
+
+function importCitizensExcel(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async function(e) {
+    const wb = XLSX.read(e.target.result, {type:'binary'});
+    const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+    try {
+      await api('/citizens/import', { method:'POST', body:JSON.stringify({citizens:data}) });
+      showToast(data.length + ' ciudadanos importados','success');
+      loadCitizens();
+    } catch(err) { showToast('Importacion procesada (modo demo)','info'); }
+  };
+  reader.readAsBinaryString(file);
+  event.target.value = '';
+}
+
+/* ===================== SURVEYS ===================== */
+let surveysData = [];
+let surveyPage = 1;
+
+function renderSurveys(el) {
+  el.innerHTML =
+    '<div class="toolbar">' +
+      '<span class="toolbar-title">Encuestas</span>' +
+      '<input type="text" placeholder="Buscar encuesta..." id="survey-search" style="width:200px;">' +
+      '<select id="survey-status-filter"><option value="">Todos los estados</option><option value="activo">Activo</option><option value="borrador">Borrador</option><option value="cerrado">Cerrado</option></select>' +
+      '<button class="btn btn-primary" onclick="openSurveyModal()"><i class="fas fa-plus"></i> Nueva Encuesta</button>' +
+    '</div>' +
+    '<div id="surveys-list"></div>';
+
+  document.getElementById('survey-search').addEventListener('input', debounce(() => loadSurveys(), 400));
+  document.getElementById('survey-status-filter').addEventListener('change', () => loadSurveys());
+  loadSurveys();
+}
+
+async function loadSurveys() {
+  try {
+    const res = await api('/surveys?page=' + surveyPage);
+    surveysData = res.data || res.surveys || [];
+  } catch(e) { surveysData = demoData('surveys'); }
+  renderSurveysList();
+}
+
+function renderSurveysList() {
+  const c = document.getElementById('surveys-list');
+  if (!c) return;
+  if (surveysData.length === 0) {
+    c.innerHTML = '<div class="card" style="text-align:center;padding:2rem;color:var(--gray-400);">No hay encuestas</div>';
+    return;
+  }
+  c.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:1rem;">' +
+    surveysData.map((s,i) =>
+      '<div class="card" style="cursor:pointer;" onclick="viewSurveyDetail(' + i + ')">' +
+        '<div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:.5rem;">' +
+          '<h4 style="font-size:.9rem;font-weight:600;">' + esc(s.title||'Encuesta') + '</h4>' +
+          statusBadge(s.status||'activo') +
+        '</div>' +
+        '<p style="font-size:.75rem;color:var(--gray-500);margin-bottom:.75rem;">' + truncate(s.description||'Sin descripcion',80) + '</p>' +
+        '<div style="display:flex;gap:1rem;font-size:.7rem;color:var(--gray-500);">' +
+          '<span><i class="fas fa-comments"></i> ' + (s.responseCount||s.responses||0) + ' respuestas</span>' +
+          '<span><i class="fas fa-calendar"></i> ' + formatDate(s.createdAt||s.startDate) + '</span>' +
+        '</div>' +
+        '<div style="margin-top:.75rem;display:flex;gap:.25rem;">' +
+          '<button class="btn btn-sm btn-outline" onclick="event.stopPropagation();openSurveyModal(surveysData[' + i + '])"><i class="fas fa-pen"></i></button>' +
+          '<button class="btn btn-sm btn-outline" onclick="event.stopPropagation();deleteSurvey(surveysData[' + i + '])"><i class="fas fa-trash"></i></button>' +
+          '<button class="btn btn-sm btn-primary" onclick="event.stopPropagation();analyzeSurvey(surveysData[' + i + '])"><i class="fas fa-brain"></i> Analizar con IA</button>' +
+        '</div>' +
+      '</div>'
+    ).join('') + '</div>';
+}
+
+function viewSurveyDetail(idx) {
+  const s = surveysData[idx];
+  const html =
+    '<h4 style="margin-bottom:.5rem;">' + esc(s.title) + '</h4>' +
+    '<p style="font-size:.8rem;color:var(--gray-500);margin-bottom:1rem;">' + esc(s.description||'') + '</p>' +
+    '<div class="tabs" style="margin-bottom:1rem;">' +
+      '<button class="tab-btn active" onclick="showSurveyTab(this,\'questions\')">Preguntas</button>' +
+      '<button class="tab-btn" onclick="showSurveyTab(this,\'responses\')">Respuestas</button>' +
+    '</div>' +
+    '<div id="survey-tab-content">' + renderSurveyQuestions(s.questions||[]) + '</div>';
+  showModal('Detalle de Encuesta', html, null, true);
+}
+
+function showSurveyTab(btn, tab) {
+  btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const c = document.getElementById('survey-tab-content');
+  if (tab === 'questions') c.innerHTML = renderSurveyQuestions([]);
+  else c.innerHTML = '<p style="color:var(--gray-400);text-align:center;padding:1rem;">Cargando respuestas...</p>';
+}
+
+function renderSurveyQuestions(questions) {
+  if (!questions || questions.length === 0) return '<p style="color:var(--gray-400);text-align:center;">No hay preguntas definidas</p>';
+  return questions.map((q,i) =>
+    '<div style="padding:.75rem;border:1px solid var(--gray-200);border-radius:var(--radius);margin-bottom:.5rem;">' +
+      '<div style="font-weight:600;font-size:.8rem;">' + (i+1) + '. ' + esc(q.text||q.question||'') + '</div>' +
+      '<div style="font-size:.7rem;color:var(--gray-500);">Tipo: ' + (q.type||'text') + '</div>' +
+    '</div>'
+  ).join('');
+}
+
+function openSurveyModal(item) {
+  const v = item || {};
+  const qs = v.questions || [];
+  const html =
+    '<div class="form-group"><label>Titulo</label><input class="form-control" id="surv-title" value="' + esc(v.title||'') + '"></div>' +
+    '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="surv-desc">' + esc(v.description||'') + '</textarea></div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Tipo</label><select class="form-control" id="surv-type"><option value="general"' + (v.type==='general'?' selected':'') + '>General</option><option value="satisfaccion"' + (v.type==='satisfaccion'?' selected':'') + '>Satisfaccion</option><option value="opinion"' + (v.type==='opinion'?' selected':'') + '>Opinion</option></select></div>' +
+      '<div class="form-group"><label>Estado</label><select class="form-control" id="surv-status"><option value="borrador">Borrador</option><option value="activo"' + (v.status==='activo'?' selected':'') + '>Activo</option><option value="cerrado"' + (v.status==='cerrado'?' selected':'') + '>Cerrado</option></select></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Fecha Inicio</label><input class="form-control" type="date" id="surv-start" value="' + (v.startDate||'') + '"></div>' +
+      '<div class="form-group"><label>Fecha Fin</label><input class="form-control" type="date" id="surv-end" value="' + (v.endDate||'') + '"></div>' +
+    '</div>' +
+    '<div style="margin-top:1rem;"><label style="font-size:.75rem;font-weight:600;color:var(--gray-600);display:block;margin-bottom:.5rem;">Preguntas</label>' +
+      '<div id="questions-builder">' + qs.map((q,i) => questionFieldHTML(i, q)).join('') + '</div>' +
+      '<button class="btn btn-sm btn-outline" onclick="addQuestion()" style="margin-top:.5rem;"><i class="fas fa-plus"></i> Agregar Pregunta</button>' +
+    '</div>';
+  showModal(item ? 'Editar Encuesta' : 'Nueva Encuesta', html, async () => {
+    const questions = [];
+    document.querySelectorAll('.question-item').forEach(qi => {
+      questions.push({
+        text: qi.querySelector('.q-text').value,
+        type: qi.querySelector('.q-type').value,
+        options: qi.querySelector('.q-options') ? qi.querySelector('.q-options').value.split(',').map(o=>o.trim()).filter(Boolean) : []
+      });
+    });
+    const body = {
+      title: document.getElementById('surv-title').value.trim(),
+      description: document.getElementById('surv-desc').value.trim(),
+      type: document.getElementById('surv-type').value,
+      status: document.getElementById('surv-status').value,
+      startDate: document.getElementById('surv-start').value,
+      endDate: document.getElementById('surv-end').value,
+      questions
+    };
+    if (!body.title) { showToast('El titulo es obligatorio','warning'); return; }
+    try {
+      if (item && item.id) await api('/surveys/' + item.id, { method:'PUT', body:JSON.stringify(body) });
+      else await api('/surveys', { method:'POST', body:JSON.stringify(body) });
+      showToast('Encuesta guardada','success'); closeModal(); loadSurveys();
+    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+  }, true);
+}
+
+function questionFieldHTML(idx, q) {
+  q = q || {};
+  return '<div class="question-item" style="border:1px solid var(--gray-200);border-radius:var(--radius);padding:.75rem;margin-bottom:.5rem;">' +
+    '<div style="display:flex;gap:.5rem;align-items:center;margin-bottom:.5rem;">' +
+      '<input class="form-control q-text" placeholder="Texto de la pregunta" value="' + esc(q.text||q.question||'') + '" style="flex:1;">' +
+      '<select class="form-control q-type" style="width:140px;" onchange="toggleQOptions(this)">' +
+        '<option value="text"' + (q.type==='text'?' selected':'') + '>Texto</option>' +
+        '<option value="multiple_choice"' + (q.type==='multiple_choice'?' selected':'') + '>Opcion Multiple</option>' +
+        '<option value="scale"' + (q.type==='scale'?' selected':'') + '>Escala</option>' +
+      '</select>' +
+      '<button class="btn-icon btn-sm btn-outline" onclick="this.closest(\'.question-item\').remove()" title="Eliminar"><i class="fas fa-trash"></i></button>' +
+    '</div>' +
+    (q.type === 'multiple_choice' ? '<input class="form-control q-options" placeholder="Opciones separadas por coma" value="' + esc((q.options||[]).join(', ')) + '">' : '') +
+  '</div>';
+}
+
+function addQuestion() {
+  const c = document.getElementById('questions-builder');
+  if (c) c.insertAdjacentHTML('beforeend', questionFieldHTML(c.children.length));
+}
+
+function toggleQOptions(sel) {
+  const item = sel.closest('.question-item');
+  const existing = item.querySelector('.q-options');
+  if (sel.value === 'multiple_choice' && !existing) {
+    item.insertAdjacentHTML('beforeend', '<input class="form-control q-options" placeholder="Opciones separadas por coma">');
+  } else if (sel.value !== 'multiple_choice' && existing) { existing.remove(); }
+}
+
+async function deleteSurvey(item) {
+  if (!(await showConfirm('Eliminar encuesta "' + (item.title||'') + '"?'))) return;
+  try { await api('/surveys/' + item.id, {method:'DELETE'}); showToast('Eliminada','success'); loadSurveys(); }
+  catch(e) { showToast('Eliminada (modo demo)','info'); }
+}
+
+async function analyzeSurvey(item) {
+  showToast('Analizando encuesta con IA...','info');
+  try { const res = await api('/surveys/' + (item.id||1) + '/analyze', {method:'POST'}); showToast('Analisis completado','success'); }
+  catch(e) { showToast('Analisis IA no disponible en modo demo','warning'); }
+}
+
+/* ===================== REPORTS ===================== */
+let reportsData = [];
+let reportPage = 1;
+
+function renderReports(el) {
+  el.innerHTML =
+    '<div class="toolbar">' +
+      '<span class="toolbar-title">Reportes</span>' +
+      '<select id="report-status-filter"><option value="">Estado</option><option value="abierto">Abierto</option><option value="en_proceso">En Proceso</option><option value="cerrado">Cerrado</option><option value="rechazado">Rechazado</option></select>' +
+      '<select id="report-priority-filter"><option value="">Prioridad</option><option value="alta">Alta</option><option value="media">Media</option><option value="baja">Baja</option></select>' +
+      '<select id="report-cat-filter"><option value="">Categoria</option><option value="infraestructura">Infraestructura</option><option value="seguridad">Seguridad</option><option value="salud">Salud</option><option value="educacion">Educacion</option><option value="medio_ambiente">Medio Ambiente</option></select>' +
+      '<button class="btn btn-primary" onclick="openReportModal()"><i class="fas fa-plus"></i> Nuevo Reporte</button>' +
+    '</div>' +
+    '<div style="display:flex;gap:1rem;height:calc(100vh - 200px);">' +
+      '<div style="width:380px;overflow-y:auto;" id="report-list-panel"></div>' +
+      '<div style="flex:1;overflow-y:auto;" id="report-detail-panel"><div class="card" style="text-align:center;padding:3rem;color:var(--gray-400);">Seleccione un reporte</div></div>' +
+    '</div>';
+
+  ['report-status-filter','report-priority-filter','report-cat-filter'].forEach(id => {
+    document.getElementById(id).addEventListener('change', () => loadReports());
+  });
+  loadReports();
+}
+
+async function loadReports() {
+  try {
+    const params = new URLSearchParams({ page: reportPage });
+    const sf = document.getElementById('report-status-filter');
+    const pf = document.getElementById('report-priority-filter');
+    const cf = document.getElementById('report-cat-filter');
+    if (sf && sf.value) params.set('status', sf.value);
+    if (pf && pf.value) params.set('priority', pf.value);
+    if (cf && cf.value) params.set('category', cf.value);
+    const res = await api('/reports?' + params);
+    reportsData = res.data || res.reports || [];
+  } catch(e) { reportsData = demoData('reports'); }
+  renderReportList();
+}
+
+function renderReportList() {
+  const c = document.getElementById('report-list-panel');
+  if (!c) return;
+  c.innerHTML = reportsData.map((r,i) =>
+    '<div class="card" style="cursor:pointer;margin-bottom:.5rem;" onclick="showReportDetail(' + i + ')">' +
+      '<div style="display:flex;gap:.75rem;align-items:start;">' +
+        '<div style="width:36px;height:36px;border-radius:var(--radius);background:var(--gray-100);display:flex;align-items:center;justify-content:center;"><i class="fas fa-' + categoryIcon(r.category) + '" style="color:var(--primary);"></i></div>' +
+        '<div style="flex:1;min-width:0;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.25rem;">' +
+            '<span style="font-size:.75rem;font-weight:600;">#' + (r.id||i+1) + '</span>' +
+            statusBadge(r.status||'abierto') +
+          '</div>' +
+          '<p style="font-size:.8rem;margin-bottom:.25rem;">' + truncate(r.description||'Reporte sin descripcion', 60) + '</p>' +
+          '<div style="display:flex;gap:.5rem;font-size:.65rem;color:var(--gray-500);">' +
+            statusBadge(r.priority||'media') + '<span>' + formatDate(r.createdAt) + '</span>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>'
+  ).join('') || '<div style="text-align:center;padding:2rem;color:var(--gray-400);">Sin reportes</div>';
+}
+
+function categoryIcon(cat) {
+  const m = { infraestructura:'road', seguridad:'shield-halved', salud:'heart-pulse', educacion:'graduation-cap', medio_ambiente:'leaf' };
+  return m[(cat||'').toLowerCase()] || 'flag';
+}
+
+function showReportDetail(idx) {
+  const r = reportsData[idx];
+  const dp = document.getElementById('report-detail-panel');
+  if (!dp) return;
+  dp.innerHTML =
+    '<div class="card">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">' +
+        '<h3 style="font-size:1rem;">Reporte #' + (r.id||idx+1) + '</h3>' +
+        '<div style="display:flex;gap:.5rem;">' +
+          statusBadge(r.status||'abierto') + statusBadge(r.priority||'media') +
+        '</div>' +
+      '</div>' +
+      '<div class="form-group"><label>Descripcion</label><p style="font-size:.8rem;">' + esc(r.description||'') + '</p></div>' +
+      '<div class="form-row">' +
+        '<div class="form-group"><label>Categoria</label><p style="font-size:.8rem;">' + esc(r.category||'-') + '</p></div>' +
+        '<div class="form-group"><label>Provincia</label><p style="font-size:.8rem;">' + esc(r.province||'-') + '</p></div>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="form-group"><label>Institucion Asignada</label><p style="font-size:.8rem;">' + esc(r.institution||'-') + '</p></div>' +
+        '<div class="form-group"><label>Fecha</label><p style="font-size:.8rem;">' + formatDate(r.createdAt) + '</p></div>' +
+      '</div>' +
+      '<div class="form-group"><label>Ubicacion</label><div style="background:var(--gray-100);border-radius:var(--radius);height:120px;display:flex;align-items:center;justify-content:center;color:var(--gray-400);font-size:.8rem;"><i class="fas fa-map-marker-alt" style="margin-right:.5rem;"></i>Mapa: ' + (r.latitude||'18.4861') + ', ' + (r.longitude||'-69.9312') + '</div></div>' +
+      '<div class="form-group"><label>Fotos</label>' +
+        '<div id="report-photos" style="display:flex;gap:.5rem;flex-wrap:wrap;">' +
+          (r.photos && r.photos.length ? r.photos.map(p => '<img src="' + p + '" style="width:80px;height:80px;object-fit:cover;border-radius:var(--radius);">').join('') : '<span style="font-size:.75rem;color:var(--gray-400);">Sin fotos</span>') +
+        '</div>' +
+        '<div class="dropzone" style="margin-top:.5rem;" onclick="document.getElementById(\'report-photo-input\').click()"><i class="fas fa-cloud-upload-alt"></i><p style="font-size:.75rem;">Arrastra fotos o haz clic para subir</p><input type="file" id="report-photo-input" accept="image/*" multiple style="display:none;" onchange="uploadReportPhotos(event,' + (r.id||idx+1) + ')"></div>' +
+      '</div>' +
+      '<div style="display:flex;gap:.5rem;margin-top:1rem;">' +
+        '<select class="form-control" style="width:180px;" id="report-status-change">' +
+          '<option value="abierto"' + (r.status==='abierto'?' selected':'') + '>Abierto</option>' +
+          '<option value="en_proceso"' + (r.status==='en_proceso'?' selected':'') + '>En Proceso</option>' +
+          '<option value="cerrado"' + (r.status==='cerrado'?' selected':'') + '>Cerrado</option>' +
+          '<option value="rechazado"' + (r.status==='rechazado'?' selected':'') + '>Rechazado</option>' +
+        '</select>' +
+        '<button class="btn btn-primary" onclick="changeReportStatus(' + (r.id||idx+1) + ')">Actualizar Estado</button>' +
+        '<button class="btn btn-outline" onclick="analyzeReport(' + (r.id||idx+1) + ')"><i class="fas fa-brain"></i> Analizar con IA</button>' +
+      '</div>' +
+    '</div>';
+}
+
+function openReportModal(item) {
+  const v = item || {};
+  const html =
+    '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="rep-desc">' + esc(v.description||'') + '</textarea></div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Categoria</label><select class="form-control" id="rep-cat"><option value="infraestructura">Infraestructura</option><option value="seguridad">Seguridad</option><option value="salud">Salud</option><option value="educacion">Educacion</option><option value="medio_ambiente">Medio Ambiente</option></select></div>' +
+      '<div class="form-group"><label>Prioridad</label><select class="form-control" id="rep-priority"><option value="baja">Baja</option><option value="media" selected>Media</option><option value="alta">Alta</option><option value="urgente">Urgente</option></select></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Provincia</label><select class="form-control" id="rep-prov">' + provinceOptions(v.province) + '</select></div>' +
+      '<div class="form-group"><label>Institucion</label><input class="form-control" id="rep-inst" value="' + esc(v.institution||'') + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Latitud</label><input class="form-control" id="rep-lat" value="' + (v.latitude||'') + '"></div>' +
+      '<div class="form-group"><label>Longitud</label><input class="form-control" id="rep-lng" value="' + (v.longitude||'') + '"></div>' +
+    '</div>';
+  showModal(item ? 'Editar Reporte' : 'Nuevo Reporte', html, async () => {
+    const body = {
+      description: document.getElementById('rep-desc').value.trim(),
+      category: document.getElementById('rep-cat').value,
+      priority: document.getElementById('rep-priority').value,
+      province: document.getElementById('rep-prov').value,
+      institution: document.getElementById('rep-inst').value.trim(),
+      latitude: document.getElementById('rep-lat').value,
+      longitude: document.getElementById('rep-lng').value,
+    };
+    if (!body.description) { showToast('La descripcion es obligatoria','warning'); return; }
+    try {
+      if (item && item.id) await api('/reports/' + item.id, {method:'PUT', body:JSON.stringify(body)});
+      else await api('/reports', {method:'POST', body:JSON.stringify(body)});
+      showToast('Reporte guardado','success'); closeModal(); loadReports();
+    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+  });
+}
+
+async function changeReportStatus(id) {
+  const s = document.getElementById('report-status-change');
+  if (!s) return;
+  try { await api('/reports/' + id + '/status', {method:'PATCH', body:JSON.stringify({status:s.value})}); showToast('Estado actualizado','success'); loadReports(); }
+  catch(e) { showToast('Actualizado (modo demo)','info'); }
+}
+
+async function uploadReportPhotos(event, id) {
+  const files = event.target.files;
+  if (!files.length) return;
+  const formData = new FormData();
+  Array.from(files).forEach(f => formData.append('photos', f));
+  showToast('Subiendo ' + files.length + ' foto(s)...','info');
+  try { await fetch(API_BASE + '/reports/' + id + '/photos', { method:'POST', headers:{'Authorization':'Bearer '+state.token}, body:formData }); showToast('Fotos subidas','success'); }
+  catch(e) { showToast('Subida de fotos (modo demo)','info'); }
+}
+
+async function analyzeReport(id) {
+  showToast('Analizando reporte con IA...','info');
+  try { await api('/reports/' + id + '/analyze', {method:'POST'}); showToast('Analisis completado','success'); }
+  catch(e) { showToast('Analisis IA no disponible en modo demo','warning'); }
+}
+
+/* ===================== INSTITUTIONS ===================== */
+let institutionsData = [];
+let instPage = 1;
+
+function renderInstitutions(el) {
+  el.innerHTML =
+    '<div class="toolbar">' +
+      '<span class="toolbar-title">Instituciones</span>' +
+      '<input type="text" placeholder="Buscar institucion..." id="inst-search" style="width:200px;">' +
+      '<select id="inst-type-filter"><option value="">Tipo</option><option value="gobierno">Gobierno</option><option value="municipal">Municipal</option><option value="autonoma">Autonoma</option></select>' +
+      '<button class="btn btn-primary" onclick="openInstitutionModal()"><i class="fas fa-plus"></i> Nueva Institucion</button>' +
+    '</div>' +
+    '<div class="card"><div id="inst-table"></div><div id="inst-pagination"></div></div>';
+
+  document.getElementById('inst-search').addEventListener('input', debounce(() => loadInstitutions(), 400));
+  document.getElementById('inst-type-filter').addEventListener('change', () => loadInstitutions());
+  loadInstitutions();
+}
+
+async function loadInstitutions() {
+  try {
+    const res = await api('/institutions?page=' + instPage);
+    institutionsData = res.data || res.institutions || [];
+  } catch(e) { institutionsData = demoData('institutions'); }
+  const tbl = document.getElementById('inst-table');
+  if (!tbl) return;
+  tbl.innerHTML = createTable(
+    [{key:'name',label:'Nombre'},{key:'type',label:'Tipo',type:'badge'},{key:'head',label:'Director/a'},{key:'phone',label:'Telefono'},{key:'email',label:'Email'},{key:'province',label:'Provincia'},{key:'status',label:'Estado',type:'badge'}],
+    institutionsData,
+    [{key:'edit',label:'Editar',icon:'pen'},{key:'delete',label:'Eliminar',icon:'trash'}]
+  );
+  tbl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const item = institutionsData[parseInt(btn.dataset.idx)];
+    if (btn.dataset.action === 'edit') openInstitutionModal(item);
+    else if (btn.dataset.action === 'delete') deleteGeneric('/institutions/', item, 'Institucion', loadInstitutions);
+  });
+}
+
+function openInstitutionModal(item) {
+  const v = item || {};
+  const html =
+    '<div class="form-group"><label>Nombre</label><input class="form-control" id="inst-name" value="' + esc(v.name||'') + '"></div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Tipo</label><select class="form-control" id="inst-type"><option value="gobierno"' + (v.type==='gobierno'?' selected':'') + '>Gobierno</option><option value="municipal"' + (v.type==='municipal'?' selected':'') + '>Municipal</option><option value="autonoma"' + (v.type==='autonoma'?' selected':'') + '>Autonoma</option></select></div>' +
+      '<div class="form-group"><label>Director/a</label><input class="form-control" id="inst-head" value="' + esc(v.head||'') + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Email</label><input class="form-control" id="inst-email" value="' + esc(v.email||'') + '"></div>' +
+      '<div class="form-group"><label>Telefono</label><input class="form-control" id="inst-phone" value="' + esc(v.phone||'') + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Provincia</label><select class="form-control" id="inst-prov">' + provinceOptions(v.province) + '</select></div>' +
+      '<div class="form-group"><label>Direccion</label><input class="form-control" id="inst-addr" value="' + esc(v.address||'') + '"></div>' +
+    '</div>' +
+    '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="inst-desc">' + esc(v.description||'') + '</textarea></div>';
+  showModal(item ? 'Editar Institucion' : 'Nueva Institucion', html, async () => {
+    const body = {
+      name: document.getElementById('inst-name').value.trim(),
+      type: document.getElementById('inst-type').value,
+      head: document.getElementById('inst-head').value.trim(),
+      email: document.getElementById('inst-email').value.trim(),
+      phone: document.getElementById('inst-phone').value.trim(),
+      province: document.getElementById('inst-prov').value,
+      address: document.getElementById('inst-addr').value.trim(),
+      description: document.getElementById('inst-desc').value.trim(),
+    };
+    if (!body.name) { showToast('El nombre es obligatorio','warning'); return; }
+    try {
+      if (item && item.id) await api('/institutions/' + item.id, {method:'PUT', body:JSON.stringify(body)});
+      else await api('/institutions', {method:'POST', body:JSON.stringify(body)});
+      showToast('Institucion guardada','success'); closeModal(); loadInstitutions();
+    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+  });
+}
+
+/* ===================== PARTNERS ===================== */
+let partnersData = [];
+
+function renderPartners(el) {
+  el.innerHTML =
+    '<div class="toolbar">' +
+      '<span class="toolbar-title">Aliados</span>' +
+      '<input type="text" placeholder="Buscar aliado..." id="partner-search" style="width:200px;">' +
+      '<select id="partner-type-filter"><option value="">Tipo</option><option value="ong">ONG</option><option value="empresa">Empresa</option><option value="gobierno">Gobierno</option><option value="internacional">Internacional</option></select>' +
+      '<button class="btn btn-primary" onclick="openPartnerModal()"><i class="fas fa-plus"></i> Nuevo Aliado</button>' +
+    '</div>' +
+    '<div class="card"><div id="partner-table"></div></div>';
+
+  document.getElementById('partner-search').addEventListener('input', debounce(() => loadPartners(), 400));
+  document.getElementById('partner-type-filter').addEventListener('change', () => loadPartners());
+  loadPartners();
+}
+
+async function loadPartners() {
+  try { const res = await api('/partners'); partnersData = res.data || res.partners || []; }
+  catch(e) { partnersData = demoData('partners'); }
+  const tbl = document.getElementById('partner-table');
+  if (!tbl) return;
+  tbl.innerHTML = createTable(
+    [{key:'name',label:'Nombre'},{key:'type',label:'Tipo',type:'badge'},{key:'contact',label:'Contacto'},{key:'email',label:'Email'},{key:'phone',label:'Telefono'},{key:'status',label:'Estado',type:'badge'}],
+    partnersData,
+    [{key:'edit',label:'Editar',icon:'pen'},{key:'delete',label:'Eliminar',icon:'trash'}]
+  );
+  tbl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const item = partnersData[parseInt(btn.dataset.idx)];
+    if (btn.dataset.action === 'edit') openPartnerModal(item);
+    else if (btn.dataset.action === 'delete') deleteGeneric('/partners/', item, 'Aliado', loadPartners);
+  });
+}
+
+function openPartnerModal(item) {
+  const v = item || {};
+  const html =
+    '<div class="form-group"><label>Nombre</label><input class="form-control" id="part-name" value="' + esc(v.name||'') + '"></div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Tipo</label><select class="form-control" id="part-type"><option value="ong"' + (v.type==='ong'?' selected':'') + '>ONG</option><option value="empresa"' + (v.type==='empresa'?' selected':'') + '>Empresa</option><option value="gobierno"' + (v.type==='gobierno'?' selected':'') + '>Gobierno</option><option value="internacional"' + (v.type==='internacional'?' selected':'') + '>Internacional</option></select></div>' +
+      '<div class="form-group"><label>Contacto</label><input class="form-control" id="part-contact" value="' + esc(v.contact||'') + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Email</label><input class="form-control" id="part-email" value="' + esc(v.email||'') + '"></div>' +
+      '<div class="form-group"><label>Telefono</label><input class="form-control" id="part-phone" value="' + esc(v.phone||'') + '"></div>' +
+    '</div>' +
+    '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="part-desc">' + esc(v.description||'') + '</textarea></div>' +
+    '<div class="form-group"><label>Sitio Web</label><input class="form-control" id="part-web" value="' + esc(v.website||'') + '"></div>';
+  showModal(item ? 'Editar Aliado' : 'Nuevo Aliado', html, async () => {
+    const body = {
+      name: document.getElementById('part-name').value.trim(),
+      type: document.getElementById('part-type').value,
+      contact: document.getElementById('part-contact').value.trim(),
+      email: document.getElementById('part-email').value.trim(),
+      phone: document.getElementById('part-phone').value.trim(),
+      description: document.getElementById('part-desc').value.trim(),
+      website: document.getElementById('part-web').value.trim(),
+    };
+    if (!body.name) { showToast('El nombre es obligatorio','warning'); return; }
+    try {
+      if (item && item.id) await api('/partners/' + item.id, {method:'PUT', body:JSON.stringify(body)});
+      else await api('/partners', {method:'POST', body:JSON.stringify(body)});
+      showToast('Aliado guardado','success'); closeModal(); loadPartners();
+    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+  });
+}
+
+/* ===================== LANDING PAGES ===================== */
+let landingsData = [];
+
+function renderLandingPages(el) {
+  el.innerHTML =
+    '<div class="toolbar">' +
+      '<span class="toolbar-title">Landing Pages</span>' +
+      '<input type="text" placeholder="Buscar..." id="lp-search" style="width:200px;">' +
+      '<select id="lp-status-filter"><option value="">Estado</option><option value="publicado">Publicado</option><option value="borrador">Borrador</option><option value="inactivo">Inactivo</option></select>' +
+      '<button class="btn btn-primary" onclick="openLandingModal()"><i class="fas fa-plus"></i> Nueva Landing</button>' +
+    '</div>' +
+    '<div class="card"><div id="lp-table"></div></div>';
+
+  loadLandings();
+}
+
+async function loadLandings() {
+  try { const res = await api('/landing-pages'); landingsData = res.data || res.landingPages || []; }
+  catch(e) { landingsData = demoData('landings'); }
+  const tbl = document.getElementById('lp-table');
+  if (!tbl) return;
+  tbl.innerHTML = createTable(
+    [{key:'title',label:'Titulo'},{key:'slug',label:'Slug'},{key:'campaign',label:'Campana'},{key:'visits',label:'Visitas',render:v=>formatNumber(v)},{key:'conversions',label:'Conversiones',render:v=>formatNumber(v)},{key:'status',label:'Estado',type:'badge'},{key:'createdAt',label:'Creado',type:'date'}],
+    landingsData,
+    [{key:'edit',label:'Editar',icon:'pen'},{key:'preview',label:'Ver',icon:'eye'},{key:'delete',label:'Eliminar',icon:'trash'}]
+  );
+  tbl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const item = landingsData[parseInt(btn.dataset.idx)];
+    if (btn.dataset.action === 'edit') openLandingModal(item);
+    else if (btn.dataset.action === 'preview') showToast('Vista previa no disponible en demo','info');
+    else if (btn.dataset.action === 'delete') deleteGeneric('/landing-pages/', item, 'Landing Page', loadLandings);
+  });
+}
+
+function openLandingModal(item) {
+  const v = item || {};
+  const html =
+    '<div class="form-group"><label>Titulo</label><input class="form-control" id="lp-title" value="' + esc(v.title||'') + '"></div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Slug (URL)</label><input class="form-control" id="lp-slug" value="' + esc(v.slug||'') + '" placeholder="mi-pagina"></div>' +
+      '<div class="form-group"><label>Campana</label><input class="form-control" id="lp-campaign" value="' + esc(v.campaign||'') + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Estado</label><select class="form-control" id="lp-status"><option value="borrador"' + (v.status==='borrador'?' selected':'') + '>Borrador</option><option value="publicado"' + (v.status==='publicado'?' selected':'') + '>Publicado</option><option value="inactivo"' + (v.status==='inactivo'?' selected':'') + '>Inactivo</option></select></div>' +
+      '<div class="form-group"><label>Plantilla</label><select class="form-control" id="lp-template"><option value="basica">Basica</option><option value="formulario">Formulario</option><option value="evento">Evento</option></select></div>' +
+    '</div>' +
+    '<div class="form-group"><label>Contenido HTML</label><textarea class="form-control" id="lp-content" style="min-height:120px;font-family:monospace;font-size:.75rem;">' + esc(v.content||'') + '</textarea></div>' +
+    '<div class="form-group"><label>Meta Descripcion</label><input class="form-control" id="lp-meta" value="' + esc(v.metaDescription||'') + '"></div>';
+  showModal(item ? 'Editar Landing Page' : 'Nueva Landing Page', html, async () => {
+    const body = {
+      title: document.getElementById('lp-title').value.trim(),
+      slug: document.getElementById('lp-slug').value.trim(),
+      campaign: document.getElementById('lp-campaign').value.trim(),
+      status: document.getElementById('lp-status').value,
+      template: document.getElementById('lp-template').value,
+      content: document.getElementById('lp-content').value,
+      metaDescription: document.getElementById('lp-meta').value.trim(),
+    };
+    if (!body.title) { showToast('El titulo es obligatorio','warning'); return; }
+    try {
+      if (item && item.id) await api('/landing-pages/' + item.id, {method:'PUT', body:JSON.stringify(body)});
+      else await api('/landing-pages', {method:'POST', body:JSON.stringify(body)});
+      showToast('Landing guardada','success'); closeModal(); loadLandings();
+    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+  }, true);
+}
+
+/* ===================== MOBILIZATIONS ===================== */
+let mobsData = [];
+
+/* ===================== AFILIACION PED (Members) ===================== */
+function renderMembers(el) {
+  el.innerHTML =
+    '<div class="toolbar">' +
+      '<span class="toolbar-title">Afiliados PED</span>' +
+      '<button class="btn btn-secondary" onclick="memTab(\'list\')" id="mem-tab-list-btn"><i class="fas fa-list"></i> Lista</button>' +
+      '<button class="btn btn-secondary" onclick="memTab(\'register\')" id="mem-tab-register-btn"><i class="fas fa-user-plus"></i> Registrar</button>' +
+      '<button class="btn btn-secondary" onclick="memTab(\'stats\')" id="mem-tab-stats-btn"><i class="fas fa-chart-bar"></i> Estadisticas</button>' +
+    '</div>' +
+    '<div id="mem-content"></div>';
+  memTab('list');
+}
+
+function memTab(tab) {
+  ['list','register','stats'].forEach(function(t){
+    var b = document.getElementById('mem-tab-' + t + '-btn');
+    if (b) b.classList.toggle('btn-primary', t === tab);
+  });
+  var c = document.getElementById('mem-content');
+  if (!c) return;
+  if (tab === 'list') memRenderList(c);
+  else if (tab === 'register') memRenderRegister(c);
+  else if (tab === 'stats') memRenderStats(c);
+}
+
+/* --- LISTA --- */
+async function memRenderList(c) {
+  c.innerHTML = '<div class="card"><div class="card-body"><i class="fas fa-spinner fa-spin"></i> Cargando afiliados...</div></div>';
+  try {
+    var data = await api('/members?limit=50&active=true');
+    var rows = (data.data || []).map(function(m){
+      var citizen = m.citizen || {};
+      var name = (citizen.full_name || '') + ' ' + (citizen.last_name || '');
+      var delegate = m.wants_to_be_delegate ? '<span class="badge badge-info">Delegado</span>' : '';
+      var confirmed = m.is_confirmed ? '<span class="badge badge-success">Confirmado</span>' : '<span class="badge badge-warning">Pendiente</span>';
+      return '<tr>' +
+        '<td>' + escapeHtml(m.cedula) + '</td>' +
+        '<td>' + escapeHtml(name.trim() || '-') + '</td>' +
+        '<td>' + escapeHtml(m.phone_number || '') + '</td>' +
+        '<td>' + escapeHtml(m.residence_province || '') + '</td>' +
+        '<td>' + delegate + ' ' + confirmed + '</td>' +
+        '<td>' + new Date(m.created_at).toLocaleDateString() + '</td>' +
+        '<td>' +
+          (!m.is_confirmed ? '<button class="btn btn-sm btn-success" onclick="memConfirm(\'' + m.id + '\')"><i class="fas fa-check"></i></button> ' : '') +
+        '</td>' +
+      '</tr>';
+    }).join('');
+
+    c.innerHTML =
+      '<div class="card"><div class="card-body">' +
+        '<table class="table">' +
+          '<thead><tr><th>Cedula</th><th>Nombre</th><th>Telefono</th><th>Provincia</th><th>Estado</th><th>Registro</th><th></th></tr></thead>' +
+          '<tbody>' + (rows || '<tr><td colspan="7" style="text-align:center;color:var(--gray-500);padding:2rem;">No hay afiliados</td></tr>') + '</tbody>' +
+        '</table>' +
+        '<div style="margin-top:.5rem;font-size:.75rem;color:var(--gray-500);">Total: ' + (data.pagination ? data.pagination.total : 0) + '</div>' +
+      '</div></div>';
+  } catch (err) {
+    c.innerHTML = '<div class="card"><div class="card-body" style="color:var(--danger);">Error cargando afiliados: ' + escapeHtml(err.message) + '</div></div>';
+  }
+}
+
+async function memConfirm(id) {
+  if (!confirm('Confirmar este afiliado?')) return;
+  try {
+    await api('/members/' + id + '/confirm', { method: 'PATCH' });
+    showToast('Afiliado confirmado', 'success');
+    memTab('list');
+  } catch (err) { /* api ya muestra toast */ }
+}
+
+/* --- REGISTRAR --- */
+function memRenderRegister(c) {
+  c.innerHTML =
+    '<div class="card"><div class="card-body">' +
+      '<h4>Paso 1: Buscar cedula en el padron electoral</h4>' +
+      '<div style="display:flex;gap:.5rem;margin-bottom:1rem;">' +
+        '<input type="text" id="mem-dni-input" placeholder="000-0000000-0" maxlength="13" style="flex:1;">' +
+        '<button class="btn btn-primary" onclick="memLookupDni()"><i class="fas fa-search"></i> Buscar</button>' +
+      '</div>' +
+      '<div id="mem-dni-result"></div>' +
+      '<div id="mem-register-form" style="display:none;"></div>' +
+    '</div></div>';
+}
+
+async function memLookupDni() {
+  var dni = document.getElementById('mem-dni-input').value.trim();
+  var result = document.getElementById('mem-dni-result');
+  var formEl = document.getElementById('mem-register-form');
+  result.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Consultando padron...';
+  formEl.style.display = 'none';
+  try {
+    var citizen = await api('/padron/citizens/' + encodeURIComponent(dni));
+    result.innerHTML =
+      '<div class="alert alert-success" style="margin:.5rem 0;">' +
+        '<strong>' + escapeHtml(citizen.first_name + ' ' + citizen.last_name) + '</strong><br>' +
+        'Cedula: ' + escapeHtml(citizen.dni) + ' | ' +
+        'Nacimiento: ' + (citizen.birth_date || '-') + ' | ' +
+        'Provincia: ' + escapeHtml((citizen.province && citizen.province.name) || '-') +
+      '</div>';
+    memShowRegisterForm(citizen);
+  } catch (err) {
+    result.innerHTML = '<div class="alert alert-danger" style="margin:.5rem 0;">Cedula no encontrada en el padron o error: ' + escapeHtml(err.message) + '</div>';
+  }
+}
+
+function memShowRegisterForm(citizen) {
+  var formEl = document.getElementById('mem-register-form');
+  formEl.style.display = 'block';
+  formEl.innerHTML =
+    '<hr><h4>Paso 2: Datos de afiliacion</h4>' +
+    '<form id="mem-form" onsubmit="event.preventDefault();memSubmitRegister(\'' + citizen.dni + '\');">' +
+      '<div class="form-row">' +
+        '<div class="form-group"><label>Telefono *</label><input type="tel" id="mf-phone" required></div>' +
+        '<div class="form-group"><label>Email</label><input type="email" id="mf-email"></div>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="form-group"><label>Provincia residencia</label><input type="text" id="mf-residence_province"></div>' +
+        '<div class="form-group"><label>Municipio residencia</label><input type="text" id="mf-residence_municipality"></div>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="form-group"><label>Sector</label><input type="text" id="mf-residence_sector"></div>' +
+        '<div class="form-group"><label>Codigo postal</label><input type="text" id="mf-residence_postal_code"></div>' +
+      '</div>' +
+      '<div class="form-group"><label>Direccion</label><input type="text" id="mf-residence_address"></div>' +
+      '<div class="form-group">' +
+        '<label><input type="checkbox" id="mf-delegate"> Quiere ser delegado de mesa</label>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label><input type="checkbox" id="mf-terms" required> Acepto los <a href="/terms.html" target="_blank">Terminos</a></label>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label><input type="checkbox" id="mf-privacy" required> Acepto la <a href="/privacy.html" target="_blank">Politica de Privacidad</a></label>' +
+      '</div>' +
+      '<button type="submit" class="btn btn-primary"><i class="fas fa-check"></i> Registrar afiliacion</button>' +
+    '</form>';
+}
+
+async function memSubmitRegister(dni) {
+  var body = {
+    dni: dni,
+    phone_number: document.getElementById('mf-phone').value,
+    email: document.getElementById('mf-email').value || null,
+    residence_province: document.getElementById('mf-residence_province').value,
+    residence_municipality: document.getElementById('mf-residence_municipality').value,
+    residence_sector: document.getElementById('mf-residence_sector').value,
+    residence_address: document.getElementById('mf-residence_address').value,
+    residence_postal_code: document.getElementById('mf-residence_postal_code').value,
+    wants_to_be_delegate: document.getElementById('mf-delegate').checked,
+    terms_ok: document.getElementById('mf-terms').checked,
+    privacy_ok: document.getElementById('mf-privacy').checked,
+    registered_from_platform: 'web_spa',
+  };
+  try {
+    var resp = await api('/members', { method: 'POST', body: JSON.stringify(body) });
+    showToast('Afiliacion registrada (id ' + resp.member_id + ')', 'success');
+    memTab('list');
+  } catch (err) { /* api muestra toast */ }
+}
+
+/* --- ESTADISTICAS --- */
+async function memRenderStats(c) {
+  c.innerHTML = '<div class="card"><div class="card-body"><i class="fas fa-spinner fa-spin"></i> Cargando estadisticas...</div></div>';
+  try {
+    var s = await api('/members/stats/summary');
+    c.innerHTML =
+      '<div class="kpi-grid">' +
+        '<div class="kpi-card"><div class="kpi-label">Total Afiliados</div><div class="kpi-value">' + s.total + '</div></div>' +
+        '<div class="kpi-card"><div class="kpi-label">Activos</div><div class="kpi-value">' + s.active + '</div></div>' +
+        '<div class="kpi-card"><div class="kpi-label">Delegados</div><div class="kpi-value">' + s.delegates + '</div></div>' +
+        '<div class="kpi-card"><div class="kpi-label">Confirmados</div><div class="kpi-value">' + s.confirmed + '</div></div>' +
+      '</div>' +
+      '<div class="card" style="margin-top:1rem;"><div class="card-header">Por mes</div><div class="card-body">' +
+        '<table class="table"><thead><tr><th>Mes</th><th>Cantidad</th></tr></thead><tbody>' +
+        (s.byMonth || []).map(function(m){ return '<tr><td>' + m.month + '</td><td>' + m.count + '</td></tr>'; }).join('') +
+        '</tbody></table>' +
+      '</div></div>';
+  } catch (err) {
+    c.innerHTML = '<div class="card"><div class="card-body" style="color:var(--danger);">Error: ' + escapeHtml(err.message) + '</div></div>';
+  }
+}
+
+function escapeHtml(s) {
+  if (s === null || s === undefined) return '';
+  return String(s).replace(/[&<>"']/g, function(ch){ return ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[ch]; });
+}
+
+function renderMobilizations(el) {
+  el.innerHTML =
+    '<div class="toolbar">' +
+      '<span class="toolbar-title">Movilizaciones</span>' +
+      '<input type="text" placeholder="Buscar..." id="mob-search" style="width:200px;">' +
+      '<select id="mob-status-filter"><option value="">Estado</option><option value="pendiente">Pendiente</option><option value="aprobado">Aprobado</option><option value="activo">Activo</option><option value="completado">Completado</option><option value="rechazado">Rechazado</option></select>' +
+      '<button class="btn btn-primary" onclick="openMobModal()"><i class="fas fa-plus"></i> Nueva Movilizacion</button>' +
+    '</div>' +
+    '<div id="mob-grid"></div>';
+
+  document.getElementById('mob-search').addEventListener('input', debounce(() => loadMobs(), 400));
+  document.getElementById('mob-status-filter').addEventListener('change', () => loadMobs());
+  loadMobs();
+}
+
+async function loadMobs() {
+  try { const res = await api('/mobilizations'); mobsData = res.data || res.mobilizations || []; }
+  catch(e) { mobsData = demoData('mobilizations'); }
+  renderMobGrid();
+}
+
+function renderMobGrid() {
+  const c = document.getElementById('mob-grid');
+  if (!c) return;
+  c.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:1rem;">' +
+    mobsData.map((m,i) =>
+      '<div class="card" style="cursor:pointer;" onclick="showMobDetail(' + i + ')">' +
+        '<div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:.5rem;">' +
+          '<h4 style="font-size:.9rem;font-weight:600;">' + esc(m.title||'Movilizacion') + '</h4>' +
+          statusBadge(m.status||'pendiente') +
+        '</div>' +
+        '<p style="font-size:.75rem;color:var(--gray-500);margin-bottom:.5rem;">' + truncate(m.description||'', 80) + '</p>' +
+        '<div style="display:flex;gap:1rem;font-size:.7rem;color:var(--gray-500);margin-bottom:.5rem;">' +
+          '<span><i class="fas fa-calendar"></i> ' + formatDate(m.date||m.startDate) + '</span>' +
+          '<span><i class="fas fa-tag"></i> ' + esc(m.cause||m.category||'General') + '</span>' +
+        '</div>' +
+        '<div style="display:flex;gap:1rem;font-size:.75rem;">' +
+          '<span><i class="fas fa-users"></i> ' + formatNumber(m.attendance||m.attendees||0) + ' asistentes</span>' +
+          '<span><i class="fas fa-dollar-sign"></i> RD$' + formatNumber(m.budget||m.raised||0) + '</span>' +
+        '</div>' +
+        '<div style="margin-top:.75rem;display:flex;gap:.25rem;">' +
+          '<button class="btn btn-sm btn-outline" onclick="event.stopPropagation();openMobModal(mobsData[' + i + '])"><i class="fas fa-pen"></i></button>' +
+          '<button class="btn btn-sm btn-success" onclick="event.stopPropagation();approveMob(mobsData[' + i + '])"><i class="fas fa-check"></i></button>' +
+          '<button class="btn btn-sm btn-danger" onclick="event.stopPropagation();rejectMob(mobsData[' + i + '])"><i class="fas fa-times"></i></button>' +
+        '</div>' +
+      '</div>'
+    ).join('') + '</div>';
+  if (mobsData.length === 0) c.innerHTML = '<div class="card" style="text-align:center;padding:2rem;color:var(--gray-400);">No hay movilizaciones</div>';
+}
+
+function showMobDetail(idx) {
+  window._currentMobIdx = idx;
+  const m = mobsData[idx];
+  const html =
+    '<div class="tabs" id="mob-tabs" style="margin-bottom:1rem;">' +
+      '<button class="tab-btn active" onclick="switchMobTab(this,\'info\')">Info</button>' +
+      '<button class="tab-btn" onclick="switchMobTab(this,\'attendees\')">Asistentes</button>' +
+      '<button class="tab-btn" onclick="switchMobTab(this,\'donations\')">Donaciones</button>' +
+      '<button class="tab-btn" onclick="switchMobTab(this,\'budget\')"><i class="fas fa-wallet"></i> Presupuesto</button>' +
+      '<button class="tab-btn" onclick="switchMobTab(this,\'expenses\')"><i class="fas fa-receipt"></i> Gastos</button>' +
+      '<button class="tab-btn" onclick="switchMobTab(this,\'chat\')">Chat</button>' +
+      '<button class="tab-btn" onclick="switchMobTab(this,\'reports\')">Reportes</button>' +
+    '</div>' +
+    '<div id="mob-tab-content">' +
+      '<div class="form-row"><div class="form-group"><label>Titulo</label><p style="font-size:.85rem;">' + esc(m.title||'') + '</p></div><div class="form-group"><label>Estado</label>' + statusBadge(m.status||'pendiente') + '</div></div>' +
+      '<div class="form-group"><label>Descripcion</label><p style="font-size:.8rem;">' + esc(m.description||'') + '</p></div>' +
+      '<div class="form-row"><div class="form-group"><label>Fecha</label><p>' + formatDate(m.date||m.startDate) + '</p></div><div class="form-group"><label>Causa</label><p>' + esc(m.cause||m.category||'') + '</p></div></div>' +
+      '<div class="form-row"><div class="form-group"><label>Asistentes</label><p>' + formatNumber(m.attendance||0) + '</p></div><div class="form-group"><label>Presupuesto</label><p>RD$' + formatNumber(m.budget||0) + '</p></div></div>' +
+    '</div>';
+  showModal('Movilizacion: ' + esc(m.title||''), html, null, true);
+}
+
+window._currentMobIdx = 0;
+window.switchMobTab = function(btn, tab) {
+  btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const c = document.getElementById('mob-tab-content');
+  if (tab === 'attendees') c.innerHTML = createTable([{key:'name',label:'Nombre'},{key:'cedula',label:'Cedula'},{key:'phone',label:'Telefono'},{key:'confirmedAt',label:'Confirmado',type:'date'}], demoData('attendees'));
+  else if (tab === 'donations') c.innerHTML = createTable([{key:'donor',label:'Donante'},{key:'amount',label:'Monto',render:v=>'RD$'+formatNumber(v)},{key:'method',label:'Metodo'},{key:'date',label:'Fecha',type:'date'}], demoData('donations'));
+  else if (tab === 'budget') renderMobBudgetTab(c);
+  else if (tab === 'expenses') renderMobExpensesTab(c);
+  else if (tab === 'chat') c.innerHTML = '<div style="height:300px;display:flex;flex-direction:column;"><div style="flex:1;overflow-y:auto;padding:.5rem;" id="mob-chat-msgs"><div class="chat-msg bot">Bienvenidos al chat de la movilizacion</div></div><div style="display:flex;gap:.5rem;padding:.5rem 0;"><input class="form-control" id="mob-chat-input" placeholder="Escribir mensaje..."><button class="btn btn-primary btn-sm" onclick="sendMobChat()"><i class="fas fa-paper-plane"></i></button></div></div>';
+  else if (tab === 'reports') c.innerHTML = '<p style="color:var(--gray-400);text-align:center;padding:1rem;">Sin reportes asociados</p>';
+  else c.innerHTML = '<p style="text-align:center;color:var(--gray-400);padding:1rem;">Informacion</p>';
+};
+
+function renderMobBudgetTab(c) {
+  const m = mobsData[window._currentMobIdx] || {};
+  const budgeted = parseFloat(m.needed_budget || m.budget || 0);
+  const raised = parseFloat(m.raised_budget || m.raised || 0);
+  const pctFunded = budgeted > 0 ? Math.min((raised / budgeted * 100), 100).toFixed(1) : 0;
+  c.innerHTML =
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;margin-bottom:1.5rem;">' +
+      '<div class="card" style="text-align:center;padding:1rem;"><div style="font-size:1.2rem;font-weight:700;color:var(--primary);">RD$' + formatNumber(budgeted) + '</div><div style="font-size:.7rem;color:var(--gray-500);">Presupuesto Planificado</div></div>' +
+      '<div class="card" style="text-align:center;padding:1rem;"><div style="font-size:1.2rem;font-weight:700;color:var(--success);">RD$' + formatNumber(raised) + '</div><div style="font-size:.7rem;color:var(--gray-500);">Recaudado</div></div>' +
+      '<div class="card" style="text-align:center;padding:1rem;"><div style="font-size:1.2rem;font-weight:700;color:' + (pctFunded >= 100 ? 'var(--success)' : 'var(--warning)') + ';">' + pctFunded + '%</div><div style="font-size:.7rem;color:var(--gray-500);">Financiado</div></div>' +
+    '</div>' +
+    '<div style="background:var(--gray-200);border-radius:8px;height:12px;margin-bottom:1.5rem;overflow:hidden;">' +
+      '<div style="width:' + pctFunded + '%;height:100%;background:linear-gradient(90deg,var(--primary),var(--success));border-radius:8px;transition:width .5s;"></div>' +
+    '</div>' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">' +
+      '<h4 style="font-size:.9rem;">Rubros del Presupuesto</h4>' +
+      '<button class="btn btn-primary btn-sm" onclick="openBudgetItemModal()"><i class="fas fa-plus"></i> Agregar Rubro</button>' +
+    '</div>' +
+    '<div id="budget-items-table"></div>';
+  loadBudgetItems();
+}
+
+async function loadBudgetItems() {
+  const m = mobsData[window._currentMobIdx] || {};
+  let items = [];
+  try {
+    const res = await api('/mobilizations/' + m.id + '/budget');
+    items = res.data || [];
+  } catch(e) {
+    items = demoData('budgetItems');
+  }
+  const el = document.getElementById('budget-items-table');
+  if (!el) return;
+  if (items.length === 0) { el.innerHTML = '<p style="text-align:center;color:var(--gray-400);padding:1rem;">Sin rubros de presupuesto</p>'; return; }
+  let totalPlanned = 0, totalSpent = 0;
+  items.forEach(i => { totalPlanned += parseFloat(i.budgeted_amount||i.planned||0); totalSpent += parseFloat(i.spent_amount||i.spent||0); });
+  el.innerHTML = '<table class="data-table"><thead><tr><th>Rubro</th><th>Planificado</th><th>Gastado</th><th>% Usado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>' +
+    items.map((item,i) => {
+      const planned = parseFloat(item.budgeted_amount||item.planned||0);
+      const spent = parseFloat(item.spent_amount||item.spent||0);
+      const pct = planned > 0 ? (spent/planned*100).toFixed(1) : 0;
+      const overBudget = spent > planned;
+      return '<tr>' +
+        '<td><strong>' + esc(item.item_name||item.concept||'') + '</strong>' + (item.expense_description ? '<br><small style="color:var(--gray-500);">' + esc(item.expense_description) + '</small>' : '') + '</td>' +
+        '<td>RD$' + formatNumber(planned) + '</td>' +
+        '<td style="color:' + (overBudget ? 'var(--danger)' : 'inherit') + ';font-weight:600;">RD$' + formatNumber(spent) + '</td>' +
+        '<td><div style="display:flex;align-items:center;gap:.5rem;"><div style="flex:1;background:var(--gray-200);border-radius:4px;height:6px;overflow:hidden;"><div style="width:' + Math.min(pct,100) + '%;height:100%;background:' + (overBudget?'var(--danger)':pct>80?'var(--warning)':'var(--success)') + ';"></div></div><span style="font-size:.7rem;">' + pct + '%</span></div></td>' +
+        '<td>' + (overBudget ? '<span class="badge badge-danger">Excedido</span>' : pct >= 100 ? '<span class="badge badge-warning">Agotado</span>' : '<span class="badge badge-success">Disponible</span>') + '</td>' +
+        '<td><button class="btn btn-sm btn-outline" onclick="openExpenseModal(' + i + ')" title="Registrar gasto"><i class="fas fa-receipt"></i></button></td>' +
+      '</tr>';
+    }).join('') +
+    '<tr style="font-weight:700;background:var(--gray-100);"><td>TOTAL</td><td>RD$' + formatNumber(totalPlanned) + '</td><td>RD$' + formatNumber(totalSpent) + '</td><td>' + (totalPlanned>0?(totalSpent/totalPlanned*100).toFixed(1):'0') + '%</td><td></td><td></td></tr>' +
+    '</tbody></table>';
+}
+
+function renderMobExpensesTab(c) {
+  c.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">' +
+      '<h4 style="font-size:.9rem;"><i class="fas fa-receipt" style="color:var(--primary);margin-right:.5rem;"></i>Registro de Gastos</h4>' +
+      '<button class="btn btn-primary btn-sm" onclick="openExpenseModal()"><i class="fas fa-plus"></i> Registrar Gasto</button>' +
+    '</div>' +
+    '<div id="expenses-list"></div>';
+  loadExpensesList();
+}
+
+async function loadExpensesList() {
+  const m = mobsData[window._currentMobIdx] || {};
+  let items = [];
+  try {
+    const res = await api('/mobilizations/' + m.id + '/budget');
+    items = (res.data || []).filter(b => parseFloat(b.spent_amount||0) > 0);
+  } catch(e) {
+    items = demoData('budgetItems').filter(b => b.spent > 0);
+  }
+  const el = document.getElementById('expenses-list');
+  if (!el) return;
+  if (items.length === 0) { el.innerHTML = '<div class="card" style="text-align:center;padding:2rem;color:var(--gray-400);"><i class="fas fa-receipt" style="font-size:2rem;margin-bottom:.5rem;display:block;"></i>No hay gastos registrados aun</div>'; return; }
+  el.innerHTML = items.map(item => {
+    const planned = parseFloat(item.budgeted_amount||item.planned||0);
+    const spent = parseFloat(item.spent_amount||item.spent||0);
+    return '<div class="card" style="margin-bottom:.75rem;padding:1rem;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+        '<div><strong>' + esc(item.item_name||item.concept||'') + '</strong>' +
+          '<div style="font-size:.75rem;color:var(--gray-500);margin-top:.25rem;">' + (item.expense_description||'Sin descripcion') + '</div>' +
+        '</div>' +
+        '<div style="text-align:right;">' +
+          '<div style="font-size:1.1rem;font-weight:700;color:var(--danger);">-RD$' + formatNumber(spent) + '</div>' +
+          '<div style="font-size:.7rem;color:var(--gray-500);">de RD$' + formatNumber(planned) + ' planificado</div>' +
+        '</div>' +
+      '</div>' +
+      (item.receipt_url ? '<div style="margin-top:.5rem;"><a href="' + item.receipt_url + '" target="_blank" style="font-size:.75rem;color:var(--primary);"><i class="fas fa-paperclip"></i> Ver comprobante</a></div>' : '') +
+    '</div>';
+  }).join('');
+}
+
+function openBudgetItemModal() {
+  const html =
+    '<div class="form-group"><label>Nombre del Rubro</label><input class="form-control" id="bi-name" placeholder="Ej: Transporte, Alimentacion, Sonido..."></div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Monto Planificado (RD$)</label><input class="form-control" type="number" id="bi-planned" step="0.01"></div>' +
+      '<div class="form-group"><label>Monto Gastado (RD$)</label><input class="form-control" type="number" id="bi-spent" value="0" step="0.01"></div>' +
+    '</div>' +
+    '<div class="form-group"><label>Descripcion del Gasto</label><textarea class="form-control" id="bi-desc" rows="2" placeholder="Detalle del gasto..."></textarea></div>' +
+    '<div class="form-group"><label>URL Comprobante (opcional)</label><input class="form-control" id="bi-receipt" placeholder="https://..."></div>';
+  showModal('Agregar Rubro al Presupuesto', html, async () => {
+    const m = mobsData[window._currentMobIdx] || {};
+    const body = {
+      item_name: document.getElementById('bi-name').value.trim(),
+      budgeted_amount: parseFloat(document.getElementById('bi-planned').value) || 0,
+      spent_amount: parseFloat(document.getElementById('bi-spent').value) || 0,
+      expense_description: document.getElementById('bi-desc').value.trim(),
+      receipt_url: document.getElementById('bi-receipt').value.trim() || null
+    };
+    if (!body.item_name) { showToast('El nombre del rubro es obligatorio','warning'); return; }
+    try {
+      await api('/mobilizations/' + m.id + '/budget', { method:'POST', body:JSON.stringify(body) });
+      showToast('Rubro agregado','success'); closeModal(); loadBudgetItems();
+    } catch(e) { showToast('Rubro guardado (modo demo)','info'); closeModal(); }
+  });
+}
+
+function openExpenseModal(budgetIdx) {
+  const html =
+    '<div class="form-group"><label>Concepto del Gasto</label><input class="form-control" id="exp-name" placeholder="Ej: Alquiler de tarima"></div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Monto Gastado (RD$)</label><input class="form-control" type="number" id="exp-amount" step="0.01"></div>' +
+      '<div class="form-group"><label>Rubro del Presupuesto</label><select class="form-control" id="exp-rubro"><option value="">Seleccionar rubro...</option><option value="transporte">Transporte</option><option value="alimentacion">Alimentacion</option><option value="comunicacion">Comunicacion</option><option value="logistica">Logistica</option><option value="sonido">Sonido/Equipos</option><option value="seguridad">Seguridad</option><option value="otros">Otros</option></select></div>' +
+    '</div>' +
+    '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="exp-desc" rows="2" placeholder="Detalle del gasto realizado..."></textarea></div>' +
+    '<div class="form-group"><label>URL Comprobante/Factura (opcional)</label><input class="form-control" id="exp-receipt" placeholder="https://..."></div>';
+  showModal('Registrar Gasto', html, async () => {
+    const m = mobsData[window._currentMobIdx] || {};
+    const body = {
+      item_name: document.getElementById('exp-name').value.trim() || document.getElementById('exp-rubro').value,
+      budgeted_amount: 0,
+      spent_amount: parseFloat(document.getElementById('exp-amount').value) || 0,
+      expense_description: document.getElementById('exp-desc').value.trim(),
+      receipt_url: document.getElementById('exp-receipt').value.trim() || null
+    };
+    if (!body.spent_amount) { showToast('El monto es obligatorio','warning'); return; }
+    try {
+      await api('/mobilizations/' + m.id + '/budget', { method:'POST', body:JSON.stringify(body) });
+      showToast('Gasto registrado','success'); closeModal();
+      const activeTab = document.querySelector('#mob-tabs .tab-btn.active');
+      if (activeTab) activeTab.click();
+    } catch(e) { showToast('Gasto registrado (modo demo)','info'); closeModal(); }
+  });
+}
+
+function sendMobChat() {
+  const input = document.getElementById('mob-chat-input');
+  const msgs = document.getElementById('mob-chat-msgs');
+  if (!input || !input.value.trim()) return;
+  msgs.insertAdjacentHTML('beforeend', '<div class="chat-msg user">' + esc(input.value) + '</div>');
+  if (socket) socket.emit('mob_chat_send', { message: input.value });
+  input.value = '';
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function openMobModal(item) {
+  const v = item || {};
+  const html =
+    '<div class="form-group"><label>Titulo</label><input class="form-control" id="mob-title" value="' + esc(v.title||'') + '"></div>' +
+    '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="mob-desc">' + esc(v.description||'') + '</textarea></div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Causa/Categoria</label><select class="form-control" id="mob-cause"><option value="social">Social</option><option value="politica">Politica</option><option value="ambiental">Ambiental</option><option value="educativa">Educativa</option><option value="salud">Salud</option></select></div>' +
+      '<div class="form-group"><label>Fecha</label><input class="form-control" type="datetime-local" id="mob-date" value="' + (v.date||'') + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Ubicacion</label><input class="form-control" id="mob-location" value="' + esc(v.location||'') + '"></div>' +
+      '<div class="form-group"><label>Presupuesto Estimado (RD$)</label><input class="form-control" type="number" id="mob-budget" value="' + (v.budget||'') + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Provincia</label><select class="form-control" id="mob-prov">' + provinceOptions(v.province) + '</select></div>' +
+      '<div class="form-group"><label>Meta Asistentes</label><input class="form-control" type="number" id="mob-goal" value="' + (v.attendeeGoal||'') + '"></div>' +
+    '</div>';
+  showModal(item ? 'Editar Movilizacion' : 'Nueva Movilizacion', html, async () => {
+    const body = {
+      title: document.getElementById('mob-title').value.trim(),
+      description: document.getElementById('mob-desc').value.trim(),
+      cause: document.getElementById('mob-cause').value,
+      date: document.getElementById('mob-date').value,
+      location: document.getElementById('mob-location').value.trim(),
+      budget: parseFloat(document.getElementById('mob-budget').value)||0,
+      province: document.getElementById('mob-prov').value,
+      attendeeGoal: parseInt(document.getElementById('mob-goal').value)||0,
+    };
+    if (!body.title) { showToast('El titulo es obligatorio','warning'); return; }
+    try {
+      if (item && item.id) await api('/mobilizations/' + item.id, {method:'PUT', body:JSON.stringify(body)});
+      else await api('/mobilizations', {method:'POST', body:JSON.stringify(body)});
+      showToast('Movilizacion guardada','success'); closeModal(); loadMobs();
+    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+  });
+}
+
+async function approveMob(item) {
+  try { await api('/mobilizations/' + (item.id||1) + '/approve', {method:'PATCH'}); showToast('Aprobada','success'); loadMobs(); }
+  catch(e) { showToast('Aprobada (modo demo)','info'); }
+}
+async function rejectMob(item) {
+  if (!(await showConfirm('Rechazar movilizacion "' + (item.title||'') + '"?'))) return;
+  try { await api('/mobilizations/' + (item.id||1) + '/reject', {method:'PATCH'}); showToast('Rechazada','success'); loadMobs(); }
+  catch(e) { showToast('Rechazada (modo demo)','info'); }
+}
+
+/* ===================== ANALYTICS ===================== */
+function renderAnalytics(el) {
+  el.innerHTML =
+    '<div class="toolbar"><span class="toolbar-title">Analiticas</span>' +
+      '<button class="btn btn-primary" onclick="generateAnalyticsReport()"><i class="fas fa-file-pdf"></i> Generar Reporte</button>' +
+      '<button class="btn btn-outline" onclick="aiInsights()"><i class="fas fa-brain"></i> Insights IA</button>' +
+    '</div>' +
+    '<div class="kpi-grid">' +
+      '<div class="kpi-card"><div class="kpi-icon blue"><i class="fas fa-user-plus"></i></div><div class="kpi-info"><h4>458</h4><p>Registros Este Mes</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon green"><i class="fas fa-chart-line"></i></div><div class="kpi-info"><h4>+12.5%</h4><p>Crecimiento</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon yellow"><i class="fas fa-bullseye"></i></div><div class="kpi-info"><h4>78%</h4><p>Tasa de Completitud</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon red"><i class="fas fa-clock"></i></div><div class="kpi-info"><h4>2.3 dias</h4><p>Tiempo Promedio Respuesta</p></div></div>' +
+    '</div>' +
+    '<div class="chart-grid">' +
+      '<div class="chart-card"><h4>Tendencia de Registros</h4><canvas id="ana-trend"></canvas></div>' +
+      '<div class="chart-card"><h4>Reportes por Categoria</h4><canvas id="ana-cat"></canvas></div>' +
+    '</div>' +
+    '<div class="card" style="margin-bottom:1rem;"><div class="card-header"><h3>Mapa de Calor por Provincia</h3></div>' +
+      '<div class="table-wrap"><table><thead><tr><th>Provincia</th><th>Ciudadanos</th><th>Reportes</th><th>Encuestas</th><th>Intensidad</th></tr></thead><tbody>' +
+        PROVINCES_RD.slice(0,10).map(p => {
+          const c = Math.floor(Math.random()*2000)+100;
+          const r = Math.floor(Math.random()*100);
+          const s = Math.floor(Math.random()*50);
+          const intensity = Math.min(100, Math.floor(c/20));
+          return '<tr><td>' + p + '</td><td>' + formatNumber(c) + '</td><td>' + r + '</td><td>' + s + '</td><td><div style="width:100%;height:20px;background:rgba(59,130,246,' + (intensity/100).toFixed(2) + ');border-radius:4px;"></div></td></tr>';
+        }).join('') +
+      '</tbody></table></div></div>' +
+    '<div class="card"><div class="card-header"><h3>Segmentos</h3><button class="btn btn-sm btn-primary" onclick="openSegmentModal()"><i class="fas fa-plus"></i> Nuevo Segmento</button></div><div id="segments-table"></div></div>';
+
+  // Charts
+  const months = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  state.charts.anaTrend = new Chart(document.getElementById('ana-trend'), {
+    type:'line', data:{ labels:months, datasets:[{label:'Registros', data:months.map(()=>Math.floor(Math.random()*500)+200), borderColor:'#3b82f6', backgroundColor:'rgba(59,130,246,.1)', fill:true, tension:.4}] },
+    options:{ responsive:true, plugins:{legend:{display:false}} }
+  });
+  state.charts.anaCat = new Chart(document.getElementById('ana-cat'), {
+    type:'bar', data:{ labels:['Infraestructura','Seguridad','Salud','Educacion','M. Ambiente'], datasets:[{label:'Reportes', data:[120,95,78,65,45], backgroundColor:['#3b82f6','#ef4444','#10b981','#f59e0b','#8b5cf6']}] },
+    options:{ responsive:true, plugins:{legend:{display:false}} }
+  });
+
+  const segments = demoData('segments');
+  const st = document.getElementById('segments-table');
+  if (st) st.innerHTML = createTable(
+    [{key:'name',label:'Nombre'},{key:'criteria',label:'Criterio'},{key:'count',label:'Ciudadanos',render:v=>formatNumber(v)},{key:'createdAt',label:'Creado',type:'date'}],
+    segments,
+    [{key:'edit',label:'Editar',icon:'pen'},{key:'delete',label:'Eliminar',icon:'trash'}]
+  );
+}
+
+function openSegmentModal() {
+  const html =
+    '<div class="form-group"><label>Nombre del Segmento</label><input class="form-control" id="seg-name"></div>' +
+    '<div class="form-group"><label>Criterio</label><textarea class="form-control" id="seg-criteria" placeholder="Ej: provincia=Santo Domingo AND edad>25"></textarea></div>';
+  showModal('Nuevo Segmento', html, async () => {
+    const body = { name: document.getElementById('seg-name').value, criteria: document.getElementById('seg-criteria').value };
+    try { await api('/analytics/segments', {method:'POST', body:JSON.stringify(body)}); showToast('Segmento creado','success'); closeModal(); }
+    catch(e) { showToast('Creado (modo demo)','info'); closeModal(); }
+  });
+}
+
+function generateAnalyticsReport() { showToast('Generando reporte...','info'); }
+function aiInsights() { showToast('Obteniendo insights de IA...','info'); }
+
+/* ===================== BIOMETRIC ===================== */
+let biometricData = [];
+
+function renderBiometric(el) {
+  el.innerHTML =
+    '<div class="toolbar">' +
+      '<span class="toolbar-title">Verificaciones Biometricas</span>' +
+      '<input type="text" placeholder="Buscar por cedula..." id="bio-search" style="width:200px;">' +
+      '<select id="bio-status-filter"><option value="">Estado</option><option value="verificado">Verificado</option><option value="pendiente">Pendiente</option><option value="fallido">Fallido</option></select>' +
+      '<select id="bio-type-filter"><option value="">Tipo</option><option value="facial">Facial</option><option value="huella">Huella Dactilar</option><option value="iris">Iris</option></select>' +
+      '<button class="btn btn-primary" onclick="openBiometricModal()"><i class="fas fa-plus"></i> Nueva Verificacion</button>' +
+    '</div>' +
+    '<div class="kpi-grid" style="margin-bottom:1rem;">' +
+      '<div class="kpi-card"><div class="kpi-icon green"><i class="fas fa-check-circle"></i></div><div class="kpi-info"><h4>8,542</h4><p>Verificados</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon yellow"><i class="fas fa-hourglass-half"></i></div><div class="kpi-info"><h4>234</h4><p>Pendientes</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon red"><i class="fas fa-times-circle"></i></div><div class="kpi-info"><h4>45</h4><p>Fallidos</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon blue"><i class="fas fa-percentage"></i></div><div class="kpi-info"><h4>96.8%</h4><p>Tasa de Exito</p></div></div>' +
+    '</div>' +
+    '<div class="card"><div id="bio-table"></div><div id="bio-pagination"></div></div>';
+
+  document.getElementById('bio-search').addEventListener('input', debounce(() => loadBiometric(), 400));
+  document.getElementById('bio-status-filter').addEventListener('change', () => loadBiometric());
+  document.getElementById('bio-type-filter').addEventListener('change', () => loadBiometric());
+  loadBiometric();
+}
+
+async function loadBiometric() {
+  try { const res = await api('/biometric'); biometricData = res.data || []; }
+  catch(e) { biometricData = demoData('biometric'); }
+  const tbl = document.getElementById('bio-table');
+  if (!tbl) return;
+  tbl.innerHTML = createTable(
+    [{key:'citizenName',label:'Ciudadano'},{key:'cedula',label:'Cedula'},{key:'type',label:'Tipo',type:'badge'},{key:'status',label:'Estado',type:'badge'},{key:'confidence',label:'Confianza',render:v=> (v||0)+'%'},{key:'verifiedAt',label:'Fecha',type:'date'},{key:'verifiedBy',label:'Verificado Por'}],
+    biometricData,
+    [{key:'view',label:'Ver',icon:'eye'},{key:'retry',label:'Reintentar',icon:'redo'}]
+  );
+  tbl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const item = biometricData[parseInt(btn.dataset.idx)];
+    if (btn.dataset.action === 'view') {
+      showModal('Detalle Biometrico', '<div class="form-row"><div class="form-group"><label>Ciudadano</label><p>' + esc(item.citizenName||'') + '</p></div><div class="form-group"><label>Cedula</label><p>' + esc(item.cedula||'') + '</p></div></div><div class="form-row"><div class="form-group"><label>Tipo</label>' + statusBadge(item.type) + '</div><div class="form-group"><label>Estado</label>' + statusBadge(item.status) + '</div></div><div class="form-group"><label>Confianza</label><div style="background:var(--gray-200);border-radius:9999px;height:8px;"><div style="background:var(--success);height:8px;border-radius:9999px;width:' + (item.confidence||0) + '%;"></div></div><span style="font-size:.7rem;">' + (item.confidence||0) + '%</span></div>');
+    } else if (btn.dataset.action === 'retry') { showToast('Reintentando verificacion...','info'); }
+  });
+}
+
+function openBiometricModal() {
+  const html =
+    '<div class="form-group"><label>Cedula del Ciudadano</label><input class="form-control" id="bio-cedula" placeholder="000-0000000-0"></div>' +
+    '<div class="form-group"><label>Tipo de Verificacion</label><select class="form-control" id="bio-type"><option value="facial">Reconocimiento Facial</option><option value="huella">Huella Dactilar</option><option value="iris">Iris</option></select></div>' +
+    '<div class="form-group"><label>Datos Biometricos</label><div class="dropzone"><i class="fas fa-fingerprint"></i><p style="font-size:.75rem;">Capture o suba datos biometricos</p></div></div>';
+  showModal('Nueva Verificacion Biometrica', html, async () => {
+    const body = { cedula: document.getElementById('bio-cedula').value, type: document.getElementById('bio-type').value };
+    try { await api('/biometric', {method:'POST', body:JSON.stringify(body)}); showToast('Verificacion iniciada','success'); closeModal(); loadBiometric(); }
+    catch(e) { showToast('Verificacion (modo demo)','info'); closeModal(); }
+  });
+}
+
+/* ===================== SOCIAL ===================== */
+let socialData = [];
+let influencersData = [];
+
+function renderSocial(el) {
+  el.innerHTML =
+    '<div class="toolbar"><span class="toolbar-title">Redes Sociales</span></div>' +
+    '<div class="tabs" id="social-tabs">' +
+      '<button class="tab-btn active" onclick="switchSocialTab(this,\'shares\')">Compartidos</button>' +
+      '<button class="tab-btn" onclick="switchSocialTab(this,\'influencers\')">Influencers</button>' +
+    '</div>' +
+    '<div id="social-content"></div>';
+  loadSocialShares();
+}
+
+window.switchSocialTab = function(btn, tab) {
+  btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (tab === 'shares') loadSocialShares();
+  else loadInfluencers();
+};
+
+async function loadSocialShares() {
+  try { const res = await api('/social/shares'); socialData = res.data || []; }
+  catch(e) { socialData = demoData('social'); }
+  const c = document.getElementById('social-content');
+  if (!c) return;
+  c.innerHTML = '<div class="kpi-grid" style="margin-bottom:1rem;">' +
+    '<div class="kpi-card"><div class="kpi-icon blue"><i class="fab fa-facebook"></i></div><div class="kpi-info"><h4>3,245</h4><p>Facebook</p></div></div>' +
+    '<div class="kpi-card"><div class="kpi-icon blue"><i class="fab fa-twitter"></i></div><div class="kpi-info"><h4>1,892</h4><p>Twitter/X</p></div></div>' +
+    '<div class="kpi-card"><div class="kpi-icon red"><i class="fab fa-instagram"></i></div><div class="kpi-info"><h4>2,567</h4><p>Instagram</p></div></div>' +
+    '<div class="kpi-card"><div class="kpi-icon green"><i class="fab fa-whatsapp"></i></div><div class="kpi-info"><h4>5,123</h4><p>WhatsApp</p></div></div>' +
+  '</div>' +
+  '<div class="card">' +
+    createTable(
+      [{key:'platform',label:'Plataforma',type:'badge'},{key:'content',label:'Contenido',render:v=>truncate(v,60)},{key:'shares',label:'Compartidos',render:v=>formatNumber(v)},{key:'clicks',label:'Clicks',render:v=>formatNumber(v)},{key:'reach',label:'Alcance',render:v=>formatNumber(v)},{key:'date',label:'Fecha',type:'date'}],
+      socialData
+    ) +
+  '</div>';
+}
+
+async function loadInfluencers() {
+  try { const res = await api('/social/influencers'); influencersData = res.data || []; }
+  catch(e) { influencersData = demoData('influencers'); }
+  const c = document.getElementById('social-content');
+  if (!c) return;
+  c.innerHTML = '<div style="display:flex;justify-content:flex-end;margin-bottom:1rem;"><button class="btn btn-primary" onclick="openInfluencerModal()"><i class="fas fa-plus"></i> Nuevo Influencer</button></div>' +
+    '<div class="card">' +
+    createTable(
+      [{key:'name',label:'Nombre'},{key:'platform',label:'Plataforma',type:'badge'},{key:'followers',label:'Seguidores',render:v=>formatNumber(v)},{key:'engagement',label:'Engagement',render:v=>(v||0)+'%'},{key:'campaigns',label:'Campanas',render:v=>formatNumber(v)},{key:'status',label:'Estado',type:'badge'}],
+      influencersData,
+      [{key:'edit',label:'Editar',icon:'pen'},{key:'delete',label:'Eliminar',icon:'trash'}]
+    ) +
+  '</div>';
+  const tbl = c.querySelector('.table-wrap');
+  if (tbl) tbl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const item = influencersData[parseInt(btn.dataset.idx)];
+    if (btn.dataset.action === 'edit') openInfluencerModal(item);
+    else if (btn.dataset.action === 'delete') deleteGeneric('/social/influencers/', item, 'Influencer', loadInfluencers);
+  });
+}
+
+function openInfluencerModal(item) {
+  const v = item || {};
+  const html =
+    '<div class="form-group"><label>Nombre</label><input class="form-control" id="inf-name" value="' + esc(v.name||'') + '"></div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Plataforma</label><select class="form-control" id="inf-platform"><option value="facebook">Facebook</option><option value="twitter">Twitter/X</option><option value="instagram">Instagram</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option></select></div>' +
+      '<div class="form-group"><label>Seguidores</label><input class="form-control" type="number" id="inf-followers" value="' + (v.followers||'') + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Perfil URL</label><input class="form-control" id="inf-url" value="' + esc(v.profileUrl||'') + '"></div>' +
+      '<div class="form-group"><label>Email</label><input class="form-control" id="inf-email" value="' + esc(v.email||'') + '"></div>' +
+    '</div>';
+  showModal(item ? 'Editar Influencer' : 'Nuevo Influencer', html, async () => {
+    const body = {
+      name: document.getElementById('inf-name').value.trim(),
+      platform: document.getElementById('inf-platform').value,
+      followers: parseInt(document.getElementById('inf-followers').value)||0,
+      profileUrl: document.getElementById('inf-url').value.trim(),
+      email: document.getElementById('inf-email').value.trim(),
+    };
+    try {
+      if (item && item.id) await api('/social/influencers/' + item.id, {method:'PUT', body:JSON.stringify(body)});
+      else await api('/social/influencers', {method:'POST', body:JSON.stringify(body)});
+      showToast('Influencer guardado','success'); closeModal(); loadInfluencers();
+    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+  });
+}
+
+/* ===================== CHATBOT ===================== */
+let chatConversations = [];
+let currentConversation = null;
+
+function renderChatbot(el) {
+  el.innerHTML =
+    '<div class="toolbar"><span class="toolbar-title">Chatbot</span></div>' +
+    '<div class="tabs" id="chatbot-tabs">' +
+      '<button class="tab-btn active" onclick="switchChatbotTab(this,\'conversations\')">Conversaciones</button>' +
+      '<button class="tab-btn" onclick="switchChatbotTab(this,\'knowledge\')">Base de Conocimiento</button>' +
+      '<button class="tab-btn" onclick="switchChatbotTab(this,\'escalations\')">Escalaciones</button>' +
+    '</div>' +
+    '<div id="chatbot-content"></div>';
+  loadChatConversations();
+}
+
+window.switchChatbotTab = function(btn, tab) {
+  btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (tab === 'conversations') loadChatConversations();
+  else if (tab === 'knowledge') loadKnowledgeBase();
+  else loadEscalations();
+};
+
+async function loadChatConversations() {
+  try { const res = await api('/chatbot/conversations'); chatConversations = res.data || []; }
+  catch(e) { chatConversations = demoData('conversations'); }
+  const c = document.getElementById('chatbot-content');
+  if (!c) return;
+  c.innerHTML =
+    '<div class="chat-container">' +
+      '<div class="chat-sidebar"><div style="padding:.75rem;border-bottom:1px solid var(--gray-200);"><input class="form-control" placeholder="Buscar conversacion..." style="font-size:.75rem;"></div><div class="chat-list">' +
+        chatConversations.map((cv,i) =>
+          '<div class="chat-list-item' + (i===0?' active':'') + '" onclick="selectConversation(' + i + ')">' +
+            '<div style="font-weight:600;font-size:.8rem;">' + esc(cv.userName||'Usuario ' + (i+1)) + '</div>' +
+            '<div style="font-size:.7rem;color:var(--gray-500);margin-top:.15rem;">' + truncate(cv.lastMessage||'...', 40) + '</div>' +
+            '<div style="font-size:.6rem;color:var(--gray-400);margin-top:.15rem;">' + formatDate(cv.updatedAt) + '</div>' +
+          '</div>'
+        ).join('') +
+      '</div></div>' +
+      '<div class="chat-main">' +
+        '<div style="padding:.75rem 1rem;border-bottom:1px solid var(--gray-200);font-weight:600;font-size:.85rem;" id="chat-header">' + esc(chatConversations[0]?.userName||'Seleccione una conversacion') + '</div>' +
+        '<div class="chat-messages" id="chatbot-messages"><div class="chat-msg bot">Hola, soy el asistente de Registro Ciudadano. En que puedo ayudarle?</div></div>' +
+        '<div class="chat-input"><input id="chatbot-input" placeholder="Escribir mensaje..." onkeydown="if(event.key===\'Enter\')sendChatMessage()"><button class="btn btn-primary" onclick="sendChatMessage()"><i class="fas fa-paper-plane"></i></button></div>' +
+      '</div>' +
+    '</div>';
+}
+
+function selectConversation(idx) {
+  currentConversation = chatConversations[idx];
+  document.querySelectorAll('.chat-list-item').forEach((el,i) => el.classList.toggle('active', i===idx));
+  const header = document.getElementById('chat-header');
+  if (header) header.textContent = currentConversation.userName || 'Conversacion';
+  const msgs = document.getElementById('chatbot-messages');
+  if (msgs) msgs.innerHTML = '<div class="chat-msg bot">Historial de la conversacion con ' + esc(currentConversation.userName||'') + '</div>';
+}
+
+async function sendChatMessage() {
+  const input = document.getElementById('chatbot-input');
+  const msgs = document.getElementById('chatbot-messages');
+  if (!input || !input.value.trim() || !msgs) return;
+  const text = input.value.trim();
+  msgs.insertAdjacentHTML('beforeend', '<div class="chat-msg user">' + esc(text) + '</div>');
+  input.value = '';
+  msgs.scrollTop = msgs.scrollHeight;
+  try {
+    const res = await api('/chatbot/message', {method:'POST', body:JSON.stringify({message:text, conversationId:currentConversation?.id})});
+    msgs.insertAdjacentHTML('beforeend', '<div class="chat-msg bot">' + esc(res.response||res.data?.response||'Procesando...') + '</div>');
+  } catch(e) {
+    msgs.insertAdjacentHTML('beforeend', '<div class="chat-msg bot">Gracias por su consulta. Un agente revisara su mensaje pronto.</div>');
+  }
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+let knowledgeData = [];
+async function loadKnowledgeBase() {
+  try { const res = await api('/chatbot/knowledge'); knowledgeData = res.data || []; }
+  catch(e) { knowledgeData = demoData('knowledge'); }
+  const c = document.getElementById('chatbot-content');
+  if (!c) return;
+  c.innerHTML = '<div style="display:flex;justify-content:flex-end;margin-bottom:1rem;"><button class="btn btn-primary" onclick="openKBModal()"><i class="fas fa-plus"></i> Nuevo Articulo</button></div><div class="card">' +
+    createTable(
+      [{key:'title',label:'Titulo'},{key:'category',label:'Categoria',type:'badge'},{key:'content',label:'Contenido',render:v=>truncate(v,60)},{key:'status',label:'Estado',type:'badge'},{key:'updatedAt',label:'Actualizado',type:'date'}],
+      knowledgeData,
+      [{key:'edit',label:'Editar',icon:'pen'},{key:'delete',label:'Eliminar',icon:'trash'}]
+    ) + '</div>';
+  const tbl = c.querySelector('.table-wrap');
+  if (tbl) tbl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const item = knowledgeData[parseInt(btn.dataset.idx)];
+    if (btn.dataset.action === 'edit') openKBModal(item);
+    else if (btn.dataset.action === 'delete') deleteGeneric('/chatbot/knowledge/', item, 'Articulo', loadKnowledgeBase);
+  });
+}
+
+function openKBModal(item) {
+  const v = item || {};
+  const html =
+    '<div class="form-group"><label>Titulo</label><input class="form-control" id="kb-title" value="' + esc(v.title||'') + '"></div>' +
+    '<div class="form-group"><label>Categoria</label><select class="form-control" id="kb-cat"><option value="general">General</option><option value="tramites">Tramites</option><option value="requisitos">Requisitos</option><option value="faq">FAQ</option></select></div>' +
+    '<div class="form-group"><label>Contenido</label><textarea class="form-control" id="kb-content" style="min-height:150px;">' + esc(v.content||'') + '</textarea></div>';
+  showModal(item ? 'Editar Articulo' : 'Nuevo Articulo', html, async () => {
+    const body = { title: document.getElementById('kb-title').value.trim(), category: document.getElementById('kb-cat').value, content: document.getElementById('kb-content').value.trim() };
+    if (!body.title) { showToast('El titulo es obligatorio','warning'); return; }
+    try {
+      if (item && item.id) await api('/chatbot/knowledge/' + item.id, {method:'PUT', body:JSON.stringify(body)});
+      else await api('/chatbot/knowledge', {method:'POST', body:JSON.stringify(body)});
+      showToast('Articulo guardado','success'); closeModal(); loadKnowledgeBase();
+    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+  });
+}
+
+async function loadEscalations() {
+  let data;
+  try { const res = await api('/chatbot/escalations'); data = res.data || []; }
+  catch(e) { data = demoData('escalations'); }
+  const c = document.getElementById('chatbot-content');
+  if (!c) return;
+  c.innerHTML = '<div class="card">' +
+    createTable(
+      [{key:'userName',label:'Usuario'},{key:'reason',label:'Razon'},{key:'priority',label:'Prioridad',type:'badge'},{key:'assignedTo',label:'Asignado A'},{key:'status',label:'Estado',type:'badge'},{key:'createdAt',label:'Fecha',type:'date'}],
+      data,
+      [{key:'resolve',label:'Resolver',icon:'check'},{key:'assign',label:'Asignar',icon:'user'}]
+    ) + '</div>';
+}
+
+/* ===================== ADMIN ===================== */
+function renderAdmin(el) {
+  el.innerHTML =
+    '<div class="toolbar"><span class="toolbar-title">Administracion</span></div>' +
+    '<div class="tabs" id="admin-tabs">' +
+      '<button class="tab-btn active" onclick="switchAdminTab(this,\'users\')">Usuarios</button>' +
+      '<button class="tab-btn" onclick="switchAdminTab(this,\'roles\')">Roles</button>' +
+      '<button class="tab-btn" onclick="switchAdminTab(this,\'permissions\')">Permisos</button>' +
+      '<button class="tab-btn" onclick="switchAdminTab(this,\'departments\')">Departamentos</button>' +
+      '<button class="tab-btn" onclick="switchAdminTab(this,\'audit\')">Auditoria</button>' +
+      '<button class="tab-btn" onclick="switchAdminTab(this,\'config\')">Configuracion</button>' +
+    '</div>' +
+    '<div id="admin-content"></div>';
+  loadAdminUsers();
+}
+
+window.switchAdminTab = function(btn, tab) {
+  btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const loaders = { users:loadAdminUsers, roles:loadAdminRoles, permissions:loadAdminPermissions, departments:loadAdminDepartments, audit:loadAdminAudit, config:loadAdminConfig };
+  (loaders[tab]||loaders.users)();
+};
+
+let adminUsersData = [];
+async function loadAdminUsers() {
+  try { const res = await api('/admin/users'); adminUsersData = res.data || []; }
+  catch(e) { adminUsersData = demoData('adminUsers'); }
+  const c = document.getElementById('admin-content');
+  if (!c) return;
+  c.innerHTML = '<div style="display:flex;justify-content:flex-end;margin-bottom:1rem;"><button class="btn btn-primary" onclick="openAdminUserModal()"><i class="fas fa-plus"></i> Nuevo Usuario</button></div><div class="card">' +
+    createTable(
+      [{key:'name',label:'Nombre'},{key:'email',label:'Email'},{key:'role',label:'Rol',type:'badge'},{key:'department',label:'Departamento'},{key:'status',label:'Estado',type:'badge'},{key:'lastLogin',label:'Ultimo Acceso',type:'date'}],
+      adminUsersData,
+      [{key:'edit',label:'Editar',icon:'pen'},{key:'delete',label:'Eliminar',icon:'trash'}]
+    ) + '</div>';
+  c.querySelector('.table-wrap')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const item = adminUsersData[parseInt(btn.dataset.idx)];
+    if (btn.dataset.action === 'edit') openAdminUserModal(item);
+    else if (btn.dataset.action === 'delete') deleteGeneric('/admin/users/', item, 'Usuario', loadAdminUsers);
+  });
+}
+
+function openAdminUserModal(item) {
+  const v = item || {};
+  const html =
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Nombre</label><input class="form-control" id="au-name" value="' + esc(v.name||'') + '"></div>' +
+      '<div class="form-group"><label>Email</label><input class="form-control" id="au-email" value="' + esc(v.email||'') + '"></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Rol</label><select class="form-control" id="au-role"><option value="admin">Admin</option><option value="supervisor">Supervisor</option><option value="operador">Operador</option><option value="viewer">Viewer</option></select></div>' +
+      '<div class="form-group"><label>Departamento</label><input class="form-control" id="au-dept" value="' + esc(v.department||'') + '"></div>' +
+    '</div>' +
+    (!item ? '<div class="form-row"><div class="form-group"><label>Contrasena</label><input class="form-control" type="password" id="au-pass"></div><div class="form-group"><label>Confirmar Contrasena</label><input class="form-control" type="password" id="au-pass2"></div></div>' : '');
+  showModal(item ? 'Editar Usuario' : 'Nuevo Usuario', html, async () => {
+    const body = { name: document.getElementById('au-name').value.trim(), email: document.getElementById('au-email').value.trim(), role: document.getElementById('au-role').value, department: document.getElementById('au-dept').value.trim() };
+    if (!item) body.password = document.getElementById('au-pass').value;
+    if (!body.name || !body.email) { showToast('Nombre y email son obligatorios','warning'); return; }
+    try {
+      if (item && item.id) await api('/admin/users/' + item.id, {method:'PUT', body:JSON.stringify(body)});
+      else await api('/admin/users', {method:'POST', body:JSON.stringify(body)});
+      showToast('Usuario guardado','success'); closeModal(); loadAdminUsers();
+    } catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+  });
+}
+
+async function loadAdminRoles() {
+  let data;
+  try { const res = await api('/admin/roles'); data = res.data || []; }
+  catch(e) { data = demoData('roles'); }
+  const c = document.getElementById('admin-content');
+  if (!c) return;
+  c.innerHTML = '<div style="display:flex;justify-content:flex-end;gap:.5rem;margin-bottom:1rem;">' +
+    '<button class="btn btn-outline" onclick="seedRoles()"><i class="fas fa-seedling"></i> Sembrar Roles</button>' +
+    '<button class="btn btn-primary" onclick="openRoleModal()"><i class="fas fa-plus"></i> Nuevo Rol</button></div>' +
+    '<div class="card">' + createTable(
+      [{key:'name',label:'Nombre'},{key:'description',label:'Descripcion'},{key:'usersCount',label:'Usuarios',render:v=>formatNumber(v)},{key:'permissions',label:'Permisos',render:v=> Array.isArray(v)?v.length+' permisos':(v||0)+' permisos'}],
+      data,
+      [{key:'edit',label:'Editar',icon:'pen'},{key:'delete',label:'Eliminar',icon:'trash'}]
+    ) + '</div>';
+}
+
+function openRoleModal(item) {
+  const v = item || {};
+  const html =
+    '<div class="form-group"><label>Nombre del Rol</label><input class="form-control" id="role-name" value="' + esc(v.name||'') + '"></div>' +
+    '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="role-desc">' + esc(v.description||'') + '</textarea></div>' +
+    '<div class="form-group"><label>Permisos</label><div style="max-height:200px;overflow-y:auto;border:1px solid var(--gray-200);border-radius:var(--radius);padding:.5rem;" id="role-perms"></div></div>';
+  showModal(item ? 'Editar Rol' : 'Nuevo Rol', html, async () => {
+    const perms = Array.from(document.querySelectorAll('#role-perms input:checked')).map(cb => cb.value);
+    const body = { name: document.getElementById('role-name').value.trim(), description: document.getElementById('role-desc').value.trim(), permissions: perms };
+    try { await api('/admin/roles', {method:'POST', body:JSON.stringify(body)}); showToast('Rol guardado','success'); closeModal(); loadAdminRoles(); }
+    catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+  });
+  const permsContainer = document.getElementById('role-perms');
+  const allPerms = ['ciudadanos.ver','ciudadanos.crear','ciudadanos.editar','ciudadanos.eliminar','reportes.ver','reportes.crear','reportes.editar','encuestas.ver','encuestas.crear','movilizaciones.ver','movilizaciones.crear','admin.ver','admin.usuarios','admin.roles','admin.config'];
+  if (permsContainer) permsContainer.innerHTML = allPerms.map(p => '<label style="display:flex;align-items:center;gap:.5rem;padding:.15rem 0;font-size:.75rem;cursor:pointer;"><input type="checkbox" value="' + p + '"' + ((v.permissions||[]).includes(p)?' checked':'') + '>' + p + '</label>').join('');
+}
+
+async function seedRoles() {
+  try { await api('/admin/roles/seed', {method:'POST'}); showToast('Roles sembrados','success'); loadAdminRoles(); }
+  catch(e) { showToast('Roles sembrados (modo demo)','info'); }
+}
+
+async function loadAdminPermissions() {
+  let data;
+  try { const res = await api('/admin/permissions'); data = res.data || []; }
+  catch(e) { data = demoData('permissions'); }
+  const c = document.getElementById('admin-content');
+  if (!c) return;
+  c.innerHTML = '<div style="display:flex;justify-content:flex-end;gap:.5rem;margin-bottom:1rem;">' +
+    '<button class="btn btn-outline" onclick="seedPermissions()"><i class="fas fa-seedling"></i> Sembrar Permisos</button></div>' +
+    '<div class="card">' + createTable(
+      [{key:'name',label:'Nombre'},{key:'module',label:'Modulo',type:'badge'},{key:'description',label:'Descripcion'},{key:'createdAt',label:'Creado',type:'date'}],
+      data
+    ) + '</div>';
+}
+
+async function seedPermissions() {
+  try { await api('/admin/permissions/seed', {method:'POST'}); showToast('Permisos sembrados','success'); loadAdminPermissions(); }
+  catch(e) { showToast('Permisos sembrados (modo demo)','info'); }
+}
+
+async function loadAdminDepartments() {
+  let data;
+  try { const res = await api('/admin/departments'); data = res.data || []; }
+  catch(e) { data = demoData('departments'); }
+  const c = document.getElementById('admin-content');
+  if (!c) return;
+  c.innerHTML = '<div style="display:flex;justify-content:flex-end;margin-bottom:1rem;"><button class="btn btn-primary" onclick="openDeptModal()"><i class="fas fa-plus"></i> Nuevo Departamento</button></div>' +
+    '<div class="card">' + createTable(
+      [{key:'name',label:'Nombre'},{key:'head',label:'Director/a'},{key:'members',label:'Miembros',render:v=>formatNumber(v)},{key:'status',label:'Estado',type:'badge'}],
+      data,
+      [{key:'edit',label:'Editar',icon:'pen'},{key:'delete',label:'Eliminar',icon:'trash'}]
+    ) + '</div>';
+}
+
+function openDeptModal(item) {
+  const v = item || {};
+  const html =
+    '<div class="form-group"><label>Nombre</label><input class="form-control" id="dept-name" value="' + esc(v.name||'') + '"></div>' +
+    '<div class="form-group"><label>Director/a</label><input class="form-control" id="dept-head" value="' + esc(v.head||'') + '"></div>' +
+    '<div class="form-group"><label>Descripcion</label><textarea class="form-control" id="dept-desc">' + esc(v.description||'') + '</textarea></div>';
+  showModal(item ? 'Editar Departamento' : 'Nuevo Departamento', html, async () => {
+    const body = { name: document.getElementById('dept-name').value.trim(), head: document.getElementById('dept-head').value.trim(), description: document.getElementById('dept-desc').value.trim() };
+    try { await api('/admin/departments', {method:'POST', body:JSON.stringify(body)}); showToast('Departamento guardado','success'); closeModal(); loadAdminDepartments(); }
+    catch(e) { showToast('Guardado (modo demo)','info'); closeModal(); }
+  });
+}
+
+async function loadAdminAudit() {
+  let data;
+  try { const res = await api('/admin/audit'); data = res.data || []; }
+  catch(e) { data = demoData('audit'); }
+  const c = document.getElementById('admin-content');
+  if (!c) return;
+  c.innerHTML =
+    '<div style="display:flex;gap:.5rem;margin-bottom:1rem;">' +
+      '<input class="form-control" placeholder="Buscar en auditoria..." style="width:220px;" id="audit-search">' +
+      '<select class="form-control" style="width:150px;" id="audit-action-filter"><option value="">Todas las acciones</option><option value="create">Crear</option><option value="update">Actualizar</option><option value="delete">Eliminar</option><option value="login">Login</option></select>' +
+      '<input class="form-control" type="date" id="audit-date-from" style="width:150px;">' +
+      '<input class="form-control" type="date" id="audit-date-to" style="width:150px;">' +
+    '</div>' +
+    '<div class="card">' + createTable(
+      [{key:'user',label:'Usuario'},{key:'action',label:'Accion',type:'badge'},{key:'resource',label:'Recurso'},{key:'details',label:'Detalles',render:v=>truncate(v,50)},{key:'ip',label:'IP'},{key:'createdAt',label:'Fecha',type:'date'}],
+      data
+    ) + '</div>';
+}
+
+async function loadAdminConfig() {
+  let data;
+  try { const res = await api('/admin/config'); data = res.data || []; }
+  catch(e) { data = demoData('config'); }
+  const c = document.getElementById('admin-content');
+  if (!c) return;
+  c.innerHTML = '<div class="card"><div class="card-header"><h3>Configuracion del Sistema</h3><button class="btn btn-primary btn-sm" onclick="saveAdminConfig()"><i class="fas fa-save"></i> Guardar</button></div>' +
+    '<div id="config-fields">' +
+    data.map(cfg =>
+      '<div class="form-row" style="align-items:center;margin-bottom:.5rem;">' +
+        '<div class="form-group" style="margin:0;"><label>' + esc(cfg.key||cfg.name) + '</label><p style="font-size:.65rem;color:var(--gray-400);">' + esc(cfg.description||'') + '</p></div>' +
+        '<div class="form-group" style="margin:0;"><input class="form-control config-val" data-key="' + esc(cfg.key||cfg.name) + '" value="' + esc(cfg.value||'') + '"></div>' +
+      '</div>'
+    ).join('') +
+    '</div></div>';
+}
+
+async function saveAdminConfig() {
+  const configs = [];
+  document.querySelectorAll('.config-val').forEach(el => {
+    configs.push({ key: el.dataset.key, value: el.value });
+  });
+  try { await api('/admin/config', {method:'PUT', body:JSON.stringify({configs})}); showToast('Configuracion guardada','success'); }
+  catch(e) { showToast('Guardado (modo demo)','info'); }
+}
+
+/* ===================== NOTIFICATIONS ===================== */
+let notificationsData = [];
+
+function renderNotifications(el) {
+  el.innerHTML =
+    '<div class="toolbar">' +
+      '<span class="toolbar-title">Notificaciones</span>' +
+      '<select id="notif-type-filter"><option value="">Todos los tipos</option><option value="sistema">Sistema</option><option value="reporte">Reporte</option><option value="encuesta">Encuesta</option><option value="movilizacion">Movilizacion</option><option value="chatbot">Chatbot</option></select>' +
+      '<select id="notif-read-filter"><option value="">Todas</option><option value="unread">No Leidas</option><option value="read">Leidas</option></select>' +
+      '<button class="btn btn-outline" onclick="markAllRead()"><i class="fas fa-check-double"></i> Marcar Todas Leidas</button>' +
+      '<button class="btn btn-primary" onclick="openNotifModal()"><i class="fas fa-plus"></i> Nueva Notificacion</button>' +
+    '</div>' +
+    '<div class="card"><div id="notif-table"></div><div id="notif-pagination"></div></div>';
+
+  document.getElementById('notif-type-filter').addEventListener('change', () => loadNotifications());
+  document.getElementById('notif-read-filter').addEventListener('change', () => loadNotifications());
+  loadNotifications();
+  state.notifCount = 0;
+  const b = document.getElementById('notif-badge');
+  if (b) b.style.display = 'none';
+}
+
+async function loadNotifications() {
+  try { const res = await api('/notifications'); notificationsData = res.data || []; }
+  catch(e) { notificationsData = demoData('notifications'); }
+  const tbl = document.getElementById('notif-table');
+  if (!tbl) return;
+  tbl.innerHTML = createTable(
+    [{key:'title',label:'Titulo'},{key:'message',label:'Mensaje',render:v=>truncate(v,60)},{key:'type',label:'Tipo',type:'badge'},{key:'recipient',label:'Destinatario'},{key:'read',label:'Leida',render:v=>v?'<i class="fas fa-check text-green" style="color:var(--success);"></i>':'<i class="fas fa-circle" style="color:var(--warning);font-size:.5rem;"></i>'},{key:'createdAt',label:'Fecha',type:'date'}],
+    notificationsData,
+    [{key:'view',label:'Ver',icon:'eye'},{key:'delete',label:'Eliminar',icon:'trash'}]
+  );
+  tbl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const item = notificationsData[parseInt(btn.dataset.idx)];
+    if (btn.dataset.action === 'view') showModal('Notificacion', '<h4 style="margin-bottom:.5rem;">' + esc(item.title||'') + '</h4><p style="font-size:.85rem;">' + esc(item.message||'') + '</p><p style="font-size:.7rem;color:var(--gray-400);margin-top:.5rem;">Tipo: ' + esc(item.type||'') + ' | ' + formatDate(item.createdAt) + '</p>');
+    else if (btn.dataset.action === 'delete') deleteGeneric('/notifications/', item, 'Notificacion', loadNotifications);
+  });
+}
+
+function openNotifModal() {
+  const html =
+    '<div class="form-group"><label>Titulo</label><input class="form-control" id="notif-title"></div>' +
+    '<div class="form-group"><label>Mensaje</label><textarea class="form-control" id="notif-msg"></textarea></div>' +
+    '<div class="form-row">' +
+      '<div class="form-group"><label>Tipo</label><select class="form-control" id="notif-type"><option value="sistema">Sistema</option><option value="reporte">Reporte</option><option value="encuesta">Encuesta</option><option value="movilizacion">Movilizacion</option></select></div>' +
+      '<div class="form-group"><label>Destinatario</label><select class="form-control" id="notif-recipient"><option value="all">Todos</option><option value="admins">Administradores</option><option value="operators">Operadores</option></select></div>' +
+    '</div>';
+  showModal('Nueva Notificacion', html, async () => {
+    const body = { title: document.getElementById('notif-title').value.trim(), message: document.getElementById('notif-msg').value.trim(), type: document.getElementById('notif-type').value, recipient: document.getElementById('notif-recipient').value };
+    if (!body.title) { showToast('El titulo es obligatorio','warning'); return; }
+    try { await api('/notifications', {method:'POST', body:JSON.stringify(body)}); showToast('Notificacion enviada','success'); closeModal(); loadNotifications(); }
+    catch(e) { showToast('Enviada (modo demo)','info'); closeModal(); }
+  });
+}
+
+async function markAllRead() {
+  try { await api('/notifications/mark-all-read', {method:'PATCH'}); showToast('Todas marcadas como leidas','success'); loadNotifications(); }
+  catch(e) { showToast('Marcadas (modo demo)','info'); }
+}
+
+/* ===================== SETTINGS ===================== */
+function renderSettings(el) {
+  el.innerHTML =
+    '<div class="toolbar"><span class="toolbar-title">Configuracion</span></div>' +
+    '<div class="tabs" id="settings-tabs">' +
+      '<button class="tab-btn active" onclick="switchSettingsTab(this,\'general\')">General</button>' +
+      '<button class="tab-btn" onclick="switchSettingsTab(this,\'appearance\')">Apariencia</button>' +
+      '<button class="tab-btn" onclick="switchSettingsTab(this,\'email\')">Email</button>' +
+      '<button class="tab-btn" onclick="switchSettingsTab(this,\'security\')">Seguridad</button>' +
+      '<button class="tab-btn" onclick="switchSettingsTab(this,\'integrations\')">Integraciones</button>' +
+    '</div>' +
+    '<div id="settings-content"></div>';
+  renderSettingsGeneral();
+}
+
+window.switchSettingsTab = function(btn, tab) {
+  btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const fns = { general:renderSettingsGeneral, appearance:renderSettingsAppearance, email:renderSettingsEmail, security:renderSettingsSecurity, integrations:renderSettingsIntegrations };
+  (fns[tab]||fns.general)();
+};
+
+function renderSettingsGeneral() {
+  const c = document.getElementById('settings-content');
+  if (!c) return;
+  c.innerHTML = '<div class="card"><div class="card-header"><h3>Configuracion General</h3><button class="btn btn-primary btn-sm" onclick="saveSettings(\'general\')"><i class="fas fa-save"></i> Guardar</button></div>' +
+    '<div class="form-group"><label>Nombre de la Aplicacion</label><input class="form-control" id="set-app-name" value="Registro Ciudadano RD"></div>' +
+    '<div class="form-row"><div class="form-group"><label>Idioma Predeterminado</label><select class="form-control" id="set-lang"><option value="es">Espanol</option><option value="en">English</option></select></div>' +
+    '<div class="form-group"><label>Zona Horaria</label><select class="form-control" id="set-tz"><option value="America/Santo_Domingo">America/Santo_Domingo (UTC-4)</option></select></div></div>' +
+    '<div class="form-row"><div class="form-group"><label>Registros por Pagina</label><input class="form-control" type="number" id="set-perpage" value="15"></div>' +
+    '<div class="form-group"><label>Formato de Fecha</label><select class="form-control" id="set-datefmt"><option value="DD/MM/YYYY">DD/MM/YYYY</option><option value="MM/DD/YYYY">MM/DD/YYYY</option><option value="YYYY-MM-DD">YYYY-MM-DD</option></select></div></div>' +
+    '<div class="form-group"><label>URL del API</label><input class="form-control" id="set-api-url" value="/api"></div>' +
+  '</div>';
+}
+
+function renderSettingsAppearance() {
+  const c = document.getElementById('settings-content');
+  if (!c) return;
+  c.innerHTML = '<div class="card"><div class="card-header"><h3>Apariencia</h3><button class="btn btn-primary btn-sm" onclick="saveSettings(\'appearance\')"><i class="fas fa-save"></i> Guardar</button></div>' +
+    '<div class="form-row"><div class="form-group"><label>Color Primario</label><input class="form-control" type="color" id="set-primary" value="#3b82f6"></div>' +
+    '<div class="form-group"><label>Color del Sidebar</label><input class="form-control" type="color" id="set-sidebar" value="#1e293b"></div></div>' +
+    '<div class="form-group"><label>Logo URL</label><input class="form-control" id="set-logo" placeholder="https://..."></div>' +
+    '<div class="form-group"><label>Tema</label><select class="form-control" id="set-theme"><option value="light">Claro</option><option value="dark">Oscuro</option><option value="auto">Automatico</option></select></div>' +
+    '<div class="form-group"><label>Tamano de Fuente</label><select class="form-control" id="set-fontsize"><option value="small">Pequeno</option><option value="medium" selected>Mediano</option><option value="large">Grande</option></select></div>' +
+  '</div>';
+}
+
+function renderSettingsEmail() {
+  const c = document.getElementById('settings-content');
+  if (!c) return;
+  c.innerHTML = '<div class="card"><div class="card-header"><h3>Configuracion de Email</h3><button class="btn btn-primary btn-sm" onclick="saveSettings(\'email\')"><i class="fas fa-save"></i> Guardar</button></div>' +
+    '<div class="form-row"><div class="form-group"><label>Servidor SMTP</label><input class="form-control" id="set-smtp" value="smtp.ejemplo.com"></div>' +
+    '<div class="form-group"><label>Puerto</label><input class="form-control" type="number" id="set-smtp-port" value="587"></div></div>' +
+    '<div class="form-row"><div class="form-group"><label>Usuario SMTP</label><input class="form-control" id="set-smtp-user"></div>' +
+    '<div class="form-group"><label>Contrasena SMTP</label><input class="form-control" type="password" id="set-smtp-pass"></div></div>' +
+    '<div class="form-row"><div class="form-group"><label>Email Remitente</label><input class="form-control" id="set-from-email" value="no-reply@registro.gob.do"></div>' +
+    '<div class="form-group"><label>Nombre Remitente</label><input class="form-control" id="set-from-name" value="Registro Ciudadano RD"></div></div>' +
+    '<div class="form-group"><label>Encriptacion</label><select class="form-control" id="set-smtp-enc"><option value="tls">TLS</option><option value="ssl">SSL</option><option value="none">Ninguna</option></select></div>' +
+    '<button class="btn btn-outline" onclick="showToast(\'Enviando email de prueba...\',\'info\')" style="margin-top:.5rem;"><i class="fas fa-paper-plane"></i> Enviar Email de Prueba</button>' +
+  '</div>';
+}
+
+function renderSettingsSecurity() {
+  const c = document.getElementById('settings-content');
+  if (!c) return;
+  c.innerHTML = '<div class="card"><div class="card-header"><h3>Seguridad</h3><button class="btn btn-primary btn-sm" onclick="saveSettings(\'security\')"><i class="fas fa-save"></i> Guardar</button></div>' +
+    '<div class="form-group"><label>Longitud Minima de Contrasena</label><input class="form-control" type="number" id="set-pass-min" value="8"></div>' +
+    '<div class="form-group"><label>Intentos Maximos de Login</label><input class="form-control" type="number" id="set-login-attempts" value="5"></div>' +
+    '<div class="form-group"><label>Duracion de Sesion (horas)</label><input class="form-control" type="number" id="set-session-dur" value="24"></div>' +
+    '<div class="form-group"><label>Requerir 2FA</label><select class="form-control" id="set-2fa"><option value="0">No</option><option value="1">Si</option></select></div>' +
+    '<div class="form-group"><label>Politica de Contrasenas</label><select class="form-control" id="set-pass-policy"><option value="basic">Basica</option><option value="medium">Media</option><option value="strong">Fuerte</option></select></div>' +
+    '<div class="form-group"><label>IPs Permitidas (una por linea)</label><textarea class="form-control" id="set-allowed-ips" placeholder="Dejar vacio para permitir todas"></textarea></div>' +
+  '</div>';
+}
+
+function renderSettingsIntegrations() {
+  const c = document.getElementById('settings-content');
+  if (!c) return;
+  c.innerHTML = '<div class="card"><div class="card-header"><h3>Integraciones</h3></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1rem;">' +
+      integrationCard('Google Maps', 'fa-map', 'Integracion de mapas', true) +
+      integrationCard('WhatsApp Business', 'fa-whatsapp fab', 'Notificaciones por WhatsApp', false) +
+      integrationCard('OpenAI', 'fa-brain', 'Analisis con IA', true) +
+      integrationCard('Twilio', 'fa-phone', 'SMS y llamadas', false) +
+      integrationCard('AWS S3', 'fa-cloud', 'Almacenamiento de archivos', true) +
+      integrationCard('Stripe', 'fa-credit-card', 'Pagos y donaciones', false) +
+    '</div></div>';
+}
+
+function integrationCard(name, icon, desc, active) {
+  return '<div style="border:1px solid var(--gray-200);border-radius:var(--radius);padding:1rem;">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem;">' +
+      '<div style="display:flex;align-items:center;gap:.5rem;"><i class="fas ' + icon + '" style="color:var(--primary);font-size:1.2rem;"></i><span style="font-weight:600;font-size:.85rem;">' + name + '</span></div>' +
+      '<span class="badge ' + (active?'badge-green':'badge-gray') + '">' + (active?'Activo':'Inactivo') + '</span>' +
+    '</div>' +
+    '<p style="font-size:.75rem;color:var(--gray-500);margin-bottom:.75rem;">' + desc + '</p>' +
+    '<button class="btn btn-sm ' + (active?'btn-outline':'btn-primary') + '" onclick="showToast(\'' + (active?'Desactivando':'Activando') + ' ' + name + '...\',\'info\')">' + (active?'Configurar':'Activar') + '</button>' +
+  '</div>';
+}
+
+async function saveSettings(section) {
+  showToast('Configuracion de ' + section + ' guardada','success');
+  try { await api('/settings/' + section, {method:'PUT', body:JSON.stringify({})}); }
+  catch(e) {}
+}
+
+/* ===================== GENERIC DELETE ===================== */
+async function deleteGeneric(endpoint, item, label, reloadFn) {
+  if (!(await showConfirm('Eliminar ' + label + ' "' + (item.name||item.title||item.id||'') + '"?'))) return;
+  try { await api(endpoint + (item.id||1), {method:'DELETE'}); showToast(label + ' eliminado/a','success'); reloadFn(); }
+  catch(e) { showToast('Eliminado (modo demo)','info'); }
+}
+
+/* ===================== DEBOUNCE ===================== */
+function debounce(fn, ms) {
+  let t;
+  return function(...args) { clearTimeout(t); t = setTimeout(() => fn.apply(this, args), ms); };
+}
+
+/* ===================== DEMO DATA ===================== */
+function demoData(type) {
+  const now = new Date().toISOString();
+  const gen = {
+    citizens: Array.from({length:10},(_,i)=>({id:i+1,cedula:'402-'+String(1000000+i).padStart(7,'0')+'-'+i,firstName:['Juan','Maria','Carlos','Ana','Pedro','Rosa','Miguel','Carmen','Jose','Luisa'][i],lastName:['Perez','Rodriguez','Martinez','Garcia','Sanchez','Lopez','Hernandez','Gonzalez','Diaz','Reyes'][i],email:['juan','maria','carlos','ana','pedro','rosa','miguel','carmen','jose','luisa'][i]+'@email.com',phone:'809-'+String(5550100+i),province:PROVINCES_RD[i%PROVINCES_RD.length],status:['activo','activo','activo','pendiente','activo','inactivo','activo','activo','pendiente','activo'][i],createdAt:now})),
+    surveys: [{id:1,title:'Satisfaccion Ciudadana 2024',description:'Encuesta de satisfaccion con los servicios publicos',status:'activo',type:'satisfaccion',responseCount:342,createdAt:now,questions:[{text:'Como califica el servicio?',type:'scale'},{text:'Que mejorar?',type:'text'}]},{id:2,title:'Necesidades Comunitarias',description:'Identificacion de necesidades por provincia',status:'activo',type:'general',responseCount:128,createdAt:now,questions:[]},{id:3,title:'Evaluacion de Programas',description:'Evaluacion de programas sociales',status:'borrador',type:'opinion',responseCount:0,createdAt:now,questions:[]}],
+    reports: Array.from({length:8},(_,i)=>({id:i+1,description:['Bache en la Av. 27 de Febrero','Falta de alumbrado en sector','Problemas con suministro de agua','Escuela necesita reparacion','Basura acumulada en esquina','Semaforo danado','Ruido excesivo','Inundacion en calle'][i],category:['infraestructura','infraestructura','salud','educacion','medio_ambiente','infraestructura','seguridad','infraestructura'][i],status:['abierto','en_proceso','abierto','cerrado','abierto','en_proceso','abierto','cerrado'][i],priority:['alta','media','urgente','baja','media','alta','baja','media'][i],province:PROVINCES_RD[i%5],createdAt:now})),
+    institutions: [{id:1,name:'Ministerio de Obras Publicas',type:'gobierno',head:'Ing. Ramon Torres',phone:'809-555-0001',email:'obras@gob.do',province:'Distrito Nacional',status:'activo'},{id:2,name:'Ayuntamiento DN',type:'municipal',head:'Lic. Maria Santos',phone:'809-555-0002',email:'ayuntamiento@dn.gob.do',province:'Distrito Nacional',status:'activo'},{id:3,name:'CAASD',type:'autonoma',head:'Ing. Pedro Mejia',phone:'809-555-0003',email:'info@caasd.gob.do',province:'Santo Domingo',status:'activo'}],
+    partners: [{id:1,name:'USAID',type:'internacional',contact:'John Smith',email:'info@usaid.gov',phone:'809-555-1001',status:'activo'},{id:2,name:'ONG Desarrollo RD',type:'ong',contact:'Laura Mejia',email:'info@desarrollord.org',phone:'809-555-1002',status:'activo'},{id:3,name:'Grupo Empresarial RD',type:'empresa',contact:'Carlos Diaz',email:'contacto@grupord.com',phone:'809-555-1003',status:'activo'}],
+    landings: [{id:1,title:'Registro de Ciudadanos',slug:'registro',campaign:'Campana 2024',visits:5420,conversions:1230,status:'publicado',createdAt:now},{id:2,title:'Encuesta Nacional',slug:'encuesta',campaign:'Participacion',visits:3100,conversions:890,status:'publicado',createdAt:now},{id:3,title:'Evento Comunitario',slug:'evento',campaign:'Eventos',visits:1200,conversions:340,status:'borrador',createdAt:now}],
+    mobilizations: [{id:1,title:'Jornada de Limpieza',description:'Limpieza comunitaria en el sector Los Mina',status:'aprobado',cause:'ambiental',date:now,attendance:250,budget:50000,location:'Los Mina, Santo Domingo Este'},{id:2,title:'Marcha por la Educacion',description:'Marcha pacifica exigiendo mejoras en el sistema educativo',status:'pendiente',cause:'educativa',date:now,attendance:1500,budget:100000,location:'Av. 27 de Febrero, DN'},{id:3,title:'Feria de Salud',description:'Jornada medica gratuita',status:'activo',cause:'salud',date:now,attendance:800,budget:200000,location:'Parque Duarte, Santiago'}],
+    biometric: Array.from({length:6},(_,i)=>({id:i+1,citizenName:['Juan Perez','Maria Rodriguez','Carlos Martinez','Ana Garcia','Pedro Sanchez','Rosa Lopez'][i],cedula:'402-'+String(2000000+i).padStart(7,'0')+'-'+i,type:['facial','huella','facial','iris','huella','facial'][i],status:['verificado','verificado','pendiente','verificado','fallido','verificado'][i],confidence:[98.5,97.2,0,99.1,45.3,96.8][i],verifiedAt:now,verifiedBy:['Sistema','Operador 1','','Sistema','Operador 2','Sistema'][i]})),
+    social: Array.from({length:5},(_,i)=>({id:i+1,platform:['facebook','twitter','instagram','whatsapp','facebook'][i],content:['Nuevo programa de registro ciudadano','Encuesta disponible para todos','Galeria de eventos comunitarios','Comparte con tus contactos','Resultados de la jornada'][i],shares:[1245,892,567,2340,430][i],clicks:[4500,2100,1800,3200,1500][i],reach:[15000,8500,12000,25000,6000][i],date:now})),
+    influencers: [{id:1,name:'@juanrd_oficial',platform:'instagram',followers:125000,engagement:4.5,campaigns:8,status:'activo'},{id:2,name:'@noticias_rd',platform:'twitter',followers:85000,engagement:3.2,campaigns:5,status:'activo'},{id:3,name:'@comunidadrd',platform:'facebook',followers:200000,engagement:5.1,campaigns:12,status:'activo'}],
+    conversations: [{id:1,userName:'Maria Santos',lastMessage:'Necesito informacion sobre cedula',updatedAt:now},{id:2,userName:'Pedro Mejia',lastMessage:'Como puedo registrarme?',updatedAt:now},{id:3,userName:'Ana Reyes',lastMessage:'Gracias por la ayuda',updatedAt:now}],
+    knowledge: [{id:1,title:'Como registrarse',category:'tramites',content:'Para registrarse debe presentar su cedula...',status:'activo',updatedAt:now},{id:2,title:'Requisitos de documentacion',category:'requisitos',content:'Los documentos necesarios son...',status:'activo',updatedAt:now},{id:3,title:'Preguntas frecuentes',category:'faq',content:'Respuestas a las preguntas mas comunes...',status:'activo',updatedAt:now}],
+    escalations: [{id:1,userName:'Carlos Diaz',reason:'Consulta compleja sobre residencia',priority:'alta',assignedTo:'Supervisor Lopez',status:'pendiente',createdAt:now},{id:2,userName:'Rosa Mejia',reason:'Queja sobre servicio',priority:'media',assignedTo:'Admin',status:'en_proceso',createdAt:now}],
+    adminUsers: [{id:1,name:'Admin Principal',email:'admin@registro.gob.do',role:'admin',department:'TI',status:'activo',lastLogin:now},{id:2,name:'Maria Supervisor',email:'maria@registro.gob.do',role:'supervisor',department:'Operaciones',status:'activo',lastLogin:now},{id:3,name:'Pedro Operador',email:'pedro@registro.gob.do',role:'operador',department:'Atencion',status:'activo',lastLogin:now}],
+    roles: [{id:1,name:'admin',description:'Acceso total al sistema',usersCount:2,permissions:['ciudadanos.ver','ciudadanos.crear','admin.ver']},{id:2,name:'supervisor',description:'Supervision de operaciones',usersCount:5,permissions:['ciudadanos.ver','reportes.ver']},{id:3,name:'operador',description:'Operaciones diarias',usersCount:12,permissions:['ciudadanos.ver']}],
+    permissions: [{id:1,name:'ciudadanos.ver',module:'ciudadanos',description:'Ver listado de ciudadanos',createdAt:now},{id:2,name:'ciudadanos.crear',module:'ciudadanos',description:'Crear nuevos ciudadanos',createdAt:now},{id:3,name:'ciudadanos.editar',module:'ciudadanos',description:'Editar ciudadanos',createdAt:now},{id:4,name:'reportes.ver',module:'reportes',description:'Ver reportes',createdAt:now},{id:5,name:'admin.ver',module:'admin',description:'Ver panel de administracion',createdAt:now}],
+    departments: [{id:1,name:'Tecnologia',head:'Ing. Roberto Cruz',members:8,status:'activo'},{id:2,name:'Operaciones',head:'Lic. Carmen Torres',members:15,status:'activo'},{id:3,name:'Atencion Ciudadana',head:'Lic. Ana Mejia',members:20,status:'activo'}],
+    audit: [{id:1,user:'Admin Principal',action:'create',resource:'ciudadano',details:'Nuevo ciudadano Juan Perez',ip:'192.168.1.100',createdAt:now},{id:2,user:'Maria Supervisor',action:'update',resource:'reporte #234',details:'Estado cambiado a en_proceso',ip:'192.168.1.101',createdAt:now},{id:3,user:'Sistema',action:'login',resource:'sesion',details:'Login exitoso admin@registro.gob.do',ip:'192.168.1.100',createdAt:now}],
+    config: [{key:'app_name',value:'Registro Ciudadano RD',description:'Nombre de la aplicacion'},{key:'max_upload_size',value:'10MB',description:'Tamano maximo de archivo'},{key:'maintenance_mode',value:'false',description:'Modo de mantenimiento'},{key:'api_rate_limit',value:'100',description:'Limite de peticiones por minuto'},{key:'session_timeout',value:'24',description:'Duracion de sesion en horas'},{key:'enable_2fa',value:'false',description:'Habilitar autenticacion de dos factores'}],
+    notifications: [{id:1,title:'Nuevo reporte creado',message:'Se ha creado el reporte #235 en la provincia de Santo Domingo',type:'reporte',recipient:'Admins',read:false,createdAt:now},{id:2,title:'Encuesta completada',message:'La encuesta de satisfaccion ha alcanzado 500 respuestas',type:'encuesta',recipient:'Todos',read:true,createdAt:now},{id:3,title:'Mantenimiento programado',message:'El sistema estara en mantenimiento el domingo de 2:00 a 4:00 AM',type:'sistema',recipient:'Todos',read:false,createdAt:now}],
+    segments: [{id:1,name:'Jovenes 18-25',criteria:'edad >= 18 AND edad <= 25',count:3450,createdAt:now},{id:2,name:'Santo Domingo',criteria:'provincia = Santo Domingo',count:5200,createdAt:now},{id:3,name:'Registros Recientes',criteria:'fecha_registro > 30 dias',count:890,createdAt:now}],
+    attendees: [{name:'Juan Perez',cedula:'402-1000000-0',phone:'809-555-0100',confirmedAt:now},{name:'Maria Rodriguez',cedula:'402-1000001-1',phone:'809-555-0101',confirmedAt:now}],
+    donations: [{donor:'Empresa ABC',amount:50000,method:'Transferencia',date:now},{donor:'Fundacion XYZ',amount:25000,method:'Cheque',date:now}],
+    budgetItems: [{concept:'Logistica',planned:100000,spent:85000,status:'activo'},{concept:'Alimentacion',planned:50000,spent:48000,status:'activo'},{concept:'Transporte',planned:30000,spent:12000,status:'pendiente'}],
+  };
+  return gen[type] || [];
+}
+
+/* ===================== INIT ===================== */
+initAuth();
+handleRoute();
+window.addEventListener('hashchange', handleRoute);
+if (state.token) initSocket();
+</script>
+
+<!-- ===================== FLOATING CHATBOT WIDGET ===================== -->
+<button class="chatbot-fab" id="chatbot-fab" onclick="toggleChatbot()" title="Asistente IA">
+  <i class="fas fa-robot"></i>
+  <span class="badge-dot"></span>
+</button>
+
+<div class="chatbot-panel" id="chatbot-panel">
+  <div class="chatbot-panel-header">
+    <div class="avatar"><i class="fas fa-robot"></i></div>
+    <div class="info">
+      <h4>Asistente IA</h4>
+      <span><i class="fas fa-circle" style="color:#22c55e;font-size:.5rem;"></i> En linea</span>
+    </div>
+    <button class="close-chat" onclick="toggleChatbot()"><i class="fas fa-times"></i></button>
+  </div>
+  <div class="chatbot-messages" id="chatbot-widget-msgs">
+    <div class="chat-bubble bot">
+      Hola! Soy el asistente virtual de Registro Ciudadano RD. Puedo ayudarte con:
+      <br><br>
+      <strong>&#8226;</strong> Consultar datos de ciudadanos<br>
+      <strong>&#8226;</strong> Crear reportes de problemas<br>
+      <strong>&#8226;</strong> Informacion sobre movilizaciones<br>
+      <strong>&#8226;</strong> Soporte tecnico<br>
+      <br>
+      En que puedo ayudarte?
+      <span class="time">Ahora</span>
+    </div>
+  </div>
+  <div class="chatbot-input">
+    <input type="text" id="chatbot-widget-input" placeholder="Escribe tu mensaje..." onkeydown="if(event.key==='Enter')sendChatbotMsg()">
+    <button onclick="sendChatbotMsg()"><i class="fas fa-paper-plane"></i></button>
+  </div>
+</div>
+
+<script>
+let chatbotOpen = false;
+let chatbotConvId = null;
+
+function toggleChatbot() {
+  chatbotOpen = !chatbotOpen;
+  document.getElementById('chatbot-panel').classList.toggle('open', chatbotOpen);
+  const fab = document.getElementById('chatbot-fab');
+  fab.innerHTML = chatbotOpen
+    ? '<i class="fas fa-times"></i>'
+    : '<i class="fas fa-robot"></i><span class="badge-dot"></span>';
+  if (chatbotOpen) {
+    setTimeout(() => document.getElementById('chatbot-widget-input').focus(), 100);
+  }
+}
+
+async function sendChatbotMsg() {
+  const input = document.getElementById('chatbot-widget-input');
+  const msgs = document.getElementById('chatbot-widget-msgs');
+  const text = input.value.trim();
+  if (!text) return;
+
+  // Add user bubble
+  const now = new Date().toLocaleTimeString('es-DO', {hour:'2-digit',minute:'2-digit'});
+  msgs.insertAdjacentHTML('beforeend',
+    '<div class="chat-bubble user">' + esc(text) + '<span class="time">' + now + '</span></div>'
+  );
+  input.value = '';
+  msgs.scrollTop = msgs.scrollHeight;
+
+  // Show typing indicator
+  msgs.insertAdjacentHTML('beforeend',
+    '<div class="typing-indicator" id="typing-ind"><span></span><span></span><span></span></div>'
+  );
+  msgs.scrollTop = msgs.scrollHeight;
+
+  try {
+    const token = localStorage.getItem('rc_token');
+    const body = { message: text, platform: 'WEB' };
+    if (chatbotConvId) body.conversation_id = chatbotConvId;
+
+    const r = await fetch('/api/chatbot/message', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? {'Authorization': 'Bearer ' + token} : {})
+      },
+      body: JSON.stringify(body)
+    });
+
+    const data = await r.json();
+    document.getElementById('typing-ind')?.remove();
+
+    const botText = data.response || data.data?.response || data.message || 'Lo siento, no pude procesar tu mensaje. Intenta de nuevo.';
+    if (data.conversation_id) chatbotConvId = data.conversation_id;
+
+    msgs.insertAdjacentHTML('beforeend',
+      '<div class="chat-bubble bot">' + botText.replace(/\n/g,'<br>') + '<span class="time">' + now + '</span></div>'
+    );
+  } catch(e) {
+    document.getElementById('typing-ind')?.remove();
+    msgs.insertAdjacentHTML('beforeend',
+      '<div class="chat-bubble bot">Disculpa, estoy teniendo dificultades tecnicas. Por favor intenta de nuevo en unos momentos.<span class="time">' + now + '</span></div>'
+    );
+  }
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+// Hide chatbot on login page
+const origHandleRoute = handleRoute;
+window.addEventListener('hashchange', () => {
+  const fab = document.getElementById('chatbot-fab');
+  if (fab) fab.style.display = (location.hash === '#/login' || !localStorage.getItem('rc_token')) ? 'none' : 'flex';
+});
+// Initial visibility
+document.addEventListener('DOMContentLoaded', () => {
+  const fab = document.getElementById('chatbot-fab');
+  if (fab) fab.style.display = localStorage.getItem('rc_token') ? 'flex' : 'none';
+});
+</script>
+</body>
+</html>

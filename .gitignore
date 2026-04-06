@@ -1,7 +1,136 @@
+# =====================================================
+# Algo Diferente - Monorepo .gitignore
+# =====================================================
+
+# --- Node ---
 node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json.bak
+
+# --- Env files ---
 .env
-uploads/*
-!uploads/.gitkeep
+.env.local
+.env.*.local
+.env.production
+.env.development
+!.env.example
+
+# --- Logs ---
 *.log
+logs/
+storage/logs/
+
+# --- Build outputs ---
+dist/
+build/
+.cache/
+.parcel-cache/
+.vite/
+.next/
+.nuxt/
+*.tsbuildinfo
+
+# --- Android/iOS build artifacts (APK/AAB/IPA van a Play Console o TestFlight, no a git) ---
+**/app_pkg_Android/
+**/android_PlayConsole/
+*.apk
+*.aab
+*.ipa
+
+# --- Docs duplicados (mantenemos solo HTML, el .docx/.pdf son referencia no source) ---
+**/Legal Information/*.docx
+**/Legal Information/*.pdf
+
+# --- Tests / coverage ---
+coverage/
+.nyc_output/
+test-results/
+tests/e2e/videos/
+tests/e2e/screenshots/
+
+# --- IDE ---
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
 .DS_Store
 Thumbs.db
+
+# --- OS ---
+desktop.ini
+*.bak
+*.tmp
+
+# =====================================================
+# SECRETS Y PII (CRITICO - Ley 172-13)
+# =====================================================
+
+# Dumps de base de datos del padron (contienen PII de millones de personas)
+**/db_uenc_dump/
+**/*.sql
+**/*.sql.gz
+**/*-dump.sql
+**/pedsystem*.sql
+
+# Backups de WordPress, servidor, etc.
+**/backup_*/
+**/wetransfer_*/
+**/from\ server*/
+**/250606_UpdraftPlus/
+**/backup-*.tar.zst
+**/backup_2025-*.gz
+**/backup_2025-*.zip
+
+# ETL temporales y reports
+padron-api/storage/etl-reports/
+padron-api/storage/tmp/
+
+# Keystores y certificados
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.cer
+*.crt
+*.key
+**/alterbpo-keystore
+**/release.keystore
+**/google-services.json
+**/GoogleService-Info.plist
+
+# Power BI files (pueden contener datos cacheados)
+**/*.pbix
+
+# Excel con datos sensibles
+**/Listado*Delegados*.xlsx
+**/dbpadron*.xlsx
+**/Recibidos*.xlsx
+**/RegistradosManualmente.xlsx
+
+# Videos de campania (pesados, no van en repo)
+**/Campa*Publicidad/
+**/Campa\u00f1a\ Publicidad/
+**/*.mp4
+**/*.mov
+
+# =====================================================
+# Mobile (Capacitor)
+# =====================================================
+apps/mobile/android/.gradle/
+apps/mobile/android/build/
+apps/mobile/android/app/build/
+apps/mobile/android/app/release/
+apps/mobile/android/local.properties
+apps/mobile/ios/App/Pods/
+apps/mobile/ios/build/
+apps/mobile/ios/DerivedData/
+apps/mobile/dist/
+apps/mobile/www/
+
+# =====================================================
+# Workspace local
+# =====================================================
+.claude/settings.local.json

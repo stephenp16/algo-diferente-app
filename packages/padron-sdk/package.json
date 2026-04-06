@@ -1,0 +1,30 @@
+{
+  "name": "padron-sdk",
+  "version": "1.0.0",
+  "description": "Cliente Node.js para el Padron API (consulta de cedulas y geografia electoral JCE) - lean, single source of truth para validacion de cedula DR.",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./cedula": "./src/cedula.js",
+    "./errors": "./src/errors.js",
+    "./hmac": "./src/hmac.js",
+    "./client": "./src/client.js"
+  },
+  "scripts": {
+    "test": "jest"
+  },
+  "files": [
+    "src"
+  ],
+  "dependencies": {
+    "axios": "^1.7.9"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}

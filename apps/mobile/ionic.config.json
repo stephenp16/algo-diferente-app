@@ -1,0 +1,8 @@
+{
+  "name": "ped-citizens-register-app",
+  "integrations": {
+    "capacitor": {}
+  },
+  "type": "vue-vite",
+  "id": "6ee3a6ef"
+}

@@ -1,0 +1,107 @@
+/**
+ * padron-api server.
+ * Read-only API de consulta del padron electoral JCE.
+ * Compartida entre Algo Diferente y otras APPs (microservicio).
+ */
+require('dotenv').config();
+
+const express = require('express');
+const helmet = require('helmet');
+const cors = require('cors');
+const compression = require('compression');
+const morgan = require('morgan');
+
+const logger = require('./utils/logger');
+const { sequelize } = require('./models');
+const hmacAuth = require('./middleware/hmacAuth');
+const { consumerRateLimiter, ipRateLimiter } = require('./middleware/rateLimit');
+const auditLog = require('./middleware/auditLog');
+
+const citizensRoutes = require('./routes/citizens');
+const provincesRoutes = require('./routes/provinces');
+const municipalitiesRoutes = require('./routes/municipalities');
+const collegesRoutes = require('./routes/colleges');
+
+const app = express();
+const PORT = parseInt(process.env.PORT, 10) || 4000;
+
+// --- Body parser con captura de raw body para HMAC ---
+app.use(
+  express.json({
+    limit: '64kb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString('utf8');
+    },
+  })
+);
+
+// --- Seguridad base ---
+app.set('trust proxy', 1);
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(compression());
+
+// CORS estricto
+const corsOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+app.use(
+  cors({
+    origin: corsOrigins.length > 0 ? corsOrigins : false,
+    methods: ['GET'],
+    allowedHeaders: ['Content-Type', 'X-API-Key', 'X-Timestamp', 'X-Nonce', 'X-Signature'],
+    credentials: false,
+  })
+);
+
+// Logging
+app.use(morgan('combined', { stream: { write: (msg) => logger.info(msg.trim()) } }));
+
+// --- Health (sin auth, con rate limit IP) ---
+app.get('/v1/health', ipRateLimiter, async (req, res) => {
+  try {
+    await sequelize.authenticate();
+    res.json({ status: 'ok', service: 'padron-api', timestamp: new Date().toISOString() });
+  } catch (err) {
+    res.status(503).json({ status: 'degraded', error: err.message });
+  }
+});
+
+// --- Pipeline autenticada para todos los /v1/* ---
+const authPipeline = [hmacAuth, consumerRateLimiter, auditLog];
+
+app.use('/v1/citizens', authPipeline, citizensRoutes);
+app.use('/v1/provinces', authPipeline, provincesRoutes);
+app.use('/v1/municipalities', authPipeline, municipalitiesRoutes);
+app.use('/v1/colleges', authPipeline, collegesRoutes);
+
+// 404
+app.use((req, res) => {
+  res.status(404).json({ error: 'NOT_FOUND', message: `Ruta no encontrada: ${req.method} ${req.path}` });
+});
+
+// Error handler
+app.use((err, req, res, _next) => {
+  logger.error('Unhandled error', { err: err.message, stack: err.stack, path: req.path });
+  res.status(500).json({ error: 'INTERNAL_ERROR', message: 'Error interno del servidor' });
+});
+
+// --- Start ---
+async function start() {
+  try {
+    await sequelize.authenticate();
+    logger.info('PostgreSQL conectado');
+    app.listen(PORT, () => {
+      logger.info(`padron-api escuchando en :${PORT}`);
+    });
+  } catch (err) {
+    logger.error('No se pudo iniciar padron-api', { err: err.message });
+    process.exit(1);
+  }
+}
+
+if (require.main === module) {
+  start();
+}
+
+module.exports = app;
