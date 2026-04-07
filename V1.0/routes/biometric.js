@@ -1,11 +1,173 @@
 const express = require('express');
 const router = express.Router();
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
 const { Op, fn, col, literal } = require('sequelize');
 const { BiometricVerification, BiometricFraudAlert, DocumentImage, Citizen, sequelize } = require('../models');
 const { authenticate } = require('../middleware/auth');
 const { paginate, buildPaginationMeta } = require('../utils/helpers');
+const kyc = require('../services/kyc');
 
-// Todas las rutas requieren autenticacion
+// Optional rate limit en endpoint publico
+let rateLimit = null;
+try { rateLimit = require('express-rate-limit'); } catch (_) { /* opcional */ }
+const publicCaptureLimiter = rateLimit
+  ? rateLimit({ windowMs: 60 * 1000, max: 5, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiadas capturas, espere un minuto' } })
+  : (req, _res, next) => next();
+
+const KYC_DIR = path.join(__dirname, '..', process.env.KYC_STORAGE_DIR || 'uploads/biometric');
+
+function ensureDir(dir) {
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
+}
+
+/**
+ * Decodifica un dataURL base64 (data:image/jpeg;base64,XXX) o base64 plano
+ * a Buffer. Devuelve null si invalido.
+ */
+function dataUrlToBuffer(dataUrl) {
+  if (!dataUrl || typeof dataUrl !== 'string') return null;
+  const m = dataUrl.match(/^data:([\w/+.-]+);base64,(.+)$/);
+  const b64 = m ? m[2] : dataUrl;
+  try {
+    const buf = Buffer.from(b64, 'base64');
+    if (buf.length < 1024) return null; // <1KB no es una foto valida
+    if (buf.length > 8 * 1024 * 1024) return null; // >8MB rechazado
+    return buf;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * POST /api/biometric/public-capture - Endpoint publico (sin auth) usado por el
+ * wizard de registro y la app movil. Acepta JSON con base64:
+ *   { cedula, selfie_b64, cedula_front_b64, cedula_back_b64? }
+ *
+ * Si KYC_PROVIDER=none, guarda los archivos y deja la verificacion en PENDING.
+ * Si KYC_PROVIDER=aws, ejecuta runFullVerification y aplica el resultado.
+ */
+router.post('/public-capture', publicCaptureLimiter, async (req, res) => {
+  try {
+    const { cedula, selfie_b64, cedula_front_b64, cedula_back_b64 } = req.body || {};
+    if (!cedula) return res.status(400).json({ error: 'Cedula requerida' });
+    const selfieBuf = dataUrlToBuffer(selfie_b64);
+    const frontBuf  = dataUrlToBuffer(cedula_front_b64);
+    if (!selfieBuf || !frontBuf) {
+      return res.status(400).json({ error: 'Selfie y foto de cedula (frente) son requeridas y deben estar en base64 valido' });
+    }
+    const backBuf = cedula_back_b64 ? dataUrlToBuffer(cedula_back_b64) : null;
+
+    // Buscar el ciudadano por cedula
+    const citizen = await Citizen.findOne({ where: { cedula } });
+    if (!citizen) return res.status(404).json({ error: 'Ciudadano no encontrado. Completa el registro primero.' });
+
+    // Guardar archivos en disco con sha256 en el nombre
+    const dir = path.join(KYC_DIR, citizen.id);
+    ensureDir(dir);
+    const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
+    const selfiePath = path.join(dir, 'selfie_' + sha(selfieBuf) + '.jpg');
+    const frontPath  = path.join(dir, 'front_'  + sha(frontBuf)  + '.jpg');
+    fs.writeFileSync(selfiePath, selfieBuf);
+    fs.writeFileSync(frontPath, frontBuf);
+    let backPath = null;
+    if (backBuf) {
+      backPath = path.join(dir, 'back_' + sha(backBuf) + '.jpg');
+      fs.writeFileSync(backPath, backBuf);
+    }
+
+    // Crear o reusar BiometricVerification
+    const expectedName = ((citizen.full_name || '') + ' ' + (citizen.last_name || '')).trim();
+    let verification = await BiometricVerification.findOne({ where: { citizen_id: citizen.id } });
+    if (!verification) {
+      verification = await BiometricVerification.create({
+        citizen_id: citizen.id,
+        document_type: 'cedula',
+        document_number: cedula,
+        verification_status: 'PENDING',
+        selfie_url: '/uploads/biometric/' + citizen.id + '/' + path.basename(selfiePath),
+        ocr_photo_url: '/uploads/biometric/' + citizen.id + '/' + path.basename(frontPath)
+      });
+    } else {
+      await verification.update({
+        verification_status: 'PENDING',
+        selfie_url: '/uploads/biometric/' + citizen.id + '/' + path.basename(selfiePath),
+        ocr_photo_url: '/uploads/biometric/' + citizen.id + '/' + path.basename(frontPath)
+      });
+    }
+
+    // Registrar imagenes en document_images si el modelo existe
+    try {
+      await DocumentImage.bulkCreate([
+        { verification_id: verification.id, image_type: 'selfie', file_path: selfiePath, file_hash: sha(selfieBuf) },
+        { verification_id: verification.id, image_type: 'cedula_front', file_path: frontPath, file_hash: sha(frontBuf) },
+        ...(backBuf ? [{ verification_id: verification.id, image_type: 'cedula_back', file_path: backPath, file_hash: sha(backBuf) }] : [])
+      ], { ignoreDuplicates: true });
+    } catch (e) { /* ignore si modelo no compatible */ }
+
+    // Si el provider esta activado, correr verificacion completa
+    let kycResult = null;
+    if (kyc.isEnabled()) {
+      try {
+        kycResult = await kyc.runFullVerification({
+          selfieBuffer: selfieBuf,
+          idFrontBuffer: frontBuf,
+          idBackBuffer: backBuf,
+          expectedName
+        });
+        await verification.update({
+          verification_status: kycResult.status,
+          ocr_name: kycResult.ocr && kycResult.ocr.firstName,
+          ocr_last_name: kycResult.ocr && kycResult.ocr.lastName,
+          ocr_birth_date: kycResult.ocr && kycResult.ocr.birthDate,
+          ocr_confidence: kycResult.scores.ocr,
+          liveness_score: kycResult.scores.liveness,
+          face_match_score: kycResult.scores.faceMatch,
+          verified_at: kycResult.status === 'VERIFIED' ? new Date() : null,
+          rejection_notes: kycResult.alerts.length ? JSON.stringify(kycResult.alerts) : null
+        });
+        // Crear fraud alerts por cada problema serio
+        for (const alert of kycResult.alerts) {
+          if (['FACE_MISMATCH', 'LIVENESS_FAILED', 'NAME_MISMATCH'].includes(alert.type)) {
+            try {
+              await BiometricFraudAlert.create({
+                verification_id: verification.id,
+                alert_type: alert.type,
+                risk_level: alert.type === 'FACE_MISMATCH' ? 'HIGH' : 'MEDIUM',
+                description: alert.message,
+                resolved: false
+              });
+            } catch (_) {}
+          }
+        }
+      } catch (e) {
+        console.error('[biometric public-capture] kyc error:', e.message);
+      }
+    }
+
+    // Sincronizar el biometric_status del Citizen
+    await citizen.update({
+      biometric_verification_id: verification.id,
+      biometric_status: verification.verification_status
+    });
+
+    res.json({
+      ok: true,
+      verification_id: verification.id,
+      status: verification.verification_status,
+      provider: kyc.providerName(),
+      kyc_enabled: kyc.isEnabled(),
+      scores: kycResult ? kycResult.scores : null,
+      alerts: kycResult ? kycResult.alerts : []
+    });
+  } catch (err) {
+    console.error('[biometric public-capture] error:', err);
+    res.status(500).json({ error: err.message || 'Error en captura biometrica' });
+  }
+});
+
+// Todas las rutas siguientes requieren autenticacion
 router.use(authenticate);
 
 // GET / - Listar verificaciones con paginacion y filtro por estado

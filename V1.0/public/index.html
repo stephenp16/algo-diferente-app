@@ -884,7 +884,29 @@ let citizenPage = 1;
 let citizenSearch = '';
 let citizenProvince = '';
 let citizenStatus = '';
+let citizenSource = '';        // registration_source filter
+let citizenPartnerId = '';     // source_partner_id filter
 let citizensData = [];
+let citizenPartnerOptions = []; // cache de partners para el dropdown
+
+const REGISTRATION_SOURCES = [
+  { value: '', label: 'Todos los origenes' },
+  { value: 'admin_create', label: 'Creado por admin' },
+  { value: 'public_landing', label: 'Landing publico (/registro)' },
+  { value: 'partner_landing', label: 'Landing de partner' },
+  { value: 'mobile_app', label: 'App movil' },
+  { value: 'bulk_import', label: 'Importacion masiva (Excel)' },
+  { value: 'self_register', label: 'Auto-registro' },
+  { value: 'unknown', label: 'Origen desconocido' }
+];
+
+async function ensurePartnerOptions() {
+  if (citizenPartnerOptions.length) return;
+  try {
+    const r = await api('/partners');
+    citizenPartnerOptions = (r.data || r.partners || r || []).map(p => ({ id: p.id, label: p.company_name || p.name || 'Partner' }));
+  } catch (e) { citizenPartnerOptions = []; }
+}
 
 function renderCitizens(el) {
   el.innerHTML =
@@ -893,6 +915,8 @@ function renderCitizens(el) {
       '<input type="text" placeholder="Buscar por nombre o cedula..." id="citizen-search" style="width:220px;" value="' + esc(citizenSearch) + '">' +
       '<select id="citizen-prov-filter"><option value="">Provincia</option>' + PROVINCES_RD.map(p=>'<option value="'+p+'"'+(citizenProvince===p?' selected':'')+'>'+p+'</option>').join('') + '</select>' +
       '<select id="citizen-status-filter"><option value="">Estado</option><option value="activo"' + (citizenStatus==='activo'?' selected':'') + '>Activo</option><option value="inactivo"' + (citizenStatus==='inactivo'?' selected':'') + '>Inactivo</option><option value="pendiente"' + (citizenStatus==='pendiente'?' selected':'') + '>Pendiente</option></select>' +
+      '<select id="citizen-source-filter">' + REGISTRATION_SOURCES.map(s => '<option value="'+s.value+'"'+(citizenSource===s.value?' selected':'')+'>'+s.label+'</option>').join('') + '</select>' +
+      '<select id="citizen-partner-filter"><option value="">Todos los partners</option></select>' +
       '<button class="btn btn-primary" onclick="openCitizenModal()"><i class="fas fa-plus"></i> Nuevo Ciudadano</button>' +
       '<button class="btn btn-success" onclick="exportCitizensExcel()"><i class="fas fa-file-excel"></i> Exportar Excel</button>' +
       '<label class="btn btn-outline" style="cursor:pointer;"><i class="fas fa-upload"></i> Importar<input type="file" accept=".xlsx,.xls" style="display:none;" onchange="importCitizensExcel(event)"></label>' +
@@ -902,6 +926,17 @@ function renderCitizens(el) {
   document.getElementById('citizen-search').addEventListener('input', debounce(e => { citizenSearch = e.target.value; citizenPage = 1; loadCitizens(); }, 400));
   document.getElementById('citizen-prov-filter').addEventListener('change', e => { citizenProvince = e.target.value; citizenPage = 1; loadCitizens(); });
   document.getElementById('citizen-status-filter').addEventListener('change', e => { citizenStatus = e.target.value; citizenPage = 1; loadCitizens(); });
+  document.getElementById('citizen-source-filter').addEventListener('change', e => { citizenSource = e.target.value; citizenPage = 1; loadCitizens(); });
+  document.getElementById('citizen-partner-filter').addEventListener('change', e => { citizenPartnerId = e.target.value; citizenPage = 1; loadCitizens(); });
+
+  // Cargar opciones de partner async
+  ensurePartnerOptions().then(() => {
+    const sel = document.getElementById('citizen-partner-filter');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">Todos los partners</option>' +
+      citizenPartnerOptions.map(p => '<option value="'+esc(p.id)+'"'+(citizenPartnerId===p.id?' selected':'')+'>'+esc(p.label)+'</option>').join('');
+  });
+
   loadCitizens();
 }
 
@@ -910,6 +945,8 @@ async function loadCitizens() {
   if (citizenSearch) params.set('search', citizenSearch);
   if (citizenProvince) params.set('province', citizenProvince);
   if (citizenStatus) params.set('status', citizenStatus);
+  if (citizenSource) params.set('registration_source', citizenSource);
+  if (citizenPartnerId) params.set('source_partner_id', citizenPartnerId);
   try {
     const res = await api('/citizens?' + params);
     citizensData = res.data || res.citizens || [];
@@ -1554,16 +1591,44 @@ async function deleteCitizen(item) {
   } catch(e) { apiErrorHandler(e, 'No se pudo eliminar el ciudadano'); }
 }
 
-function exportCitizensExcel() {
-  const data = citizensData.map(c => ({
-    Cedula: c.cedula, Nombre: (c.firstName||c.name||'') + ' ' + (c.lastName||''),
-    Email: c.email, Telefono: c.phone, Provincia: c.province, Estado: c.status, Fecha: formatDate(c.createdAt)
-  }));
-  const ws = XLSX.utils.json_to_sheet(data);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Ciudadanos');
-  XLSX.writeFile(wb, 'ciudadanos_' + new Date().toISOString().split('T')[0] + '.xlsx');
-  showToast('Excel exportado','success');
+async function exportCitizensExcel() {
+  // Usa el endpoint server-side /export/excel con TODOS los filtros activos
+  // (incluye registros que no esten en la pagina actual)
+  showLoading();
+  try {
+    const params = new URLSearchParams();
+    if (citizenProvince) params.set('province', citizenProvince);
+    if (citizenSource) params.set('registration_source', citizenSource);
+    if (citizenPartnerId) params.set('source_partner_id', citizenPartnerId);
+    const r = await api('/citizens/export/excel?' + params.toString());
+    const rows = (r.data || []).map(c => ({
+      Cedula: c.cedula,
+      Nombre: c.full_name || '',
+      Apellido: c.last_name || '',
+      Email: c.email || '',
+      Telefono: c.phone || '',
+      Provincia: c.province || '',
+      Zona: c.administrative_zone || '',
+      Sector: c.neighborhood || '',
+      Direccion: c.full_address || '',
+      Genero: c.gender || '',
+      FechaNacimiento: c.birth_date || '',
+      Origen: c.registration_source || 'unknown',
+      PartnerId: c.source_partner_id || '',
+      LandingSlug: c.source_landing_slug || '',
+      Biometrico: c.biometric_status || 'NONE',
+      Activo: c.active ? 'SI' : 'NO',
+      FechaRegistro: formatDate(c.created_at)
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Ciudadanos');
+    const tag = [citizenSource, citizenPartnerId ? 'partner' : ''].filter(Boolean).join('_') || 'todos';
+    XLSX.writeFile(wb, 'ciudadanos_' + tag + '_' + new Date().toISOString().split('T')[0] + '.xlsx');
+    showToast(rows.length + ' ciudadanos exportados', 'success');
+  } catch (e) {
+    apiErrorHandler(e, 'No se pudo exportar');
+  } finally { hideLoading(); }
 }
 
 function importCitizensExcel(event) {
@@ -2394,29 +2459,140 @@ function wizardStep3Next() {
   renderWizardStep();
 }
 
-// Step 4: Biometrico (placeholder - se activa en Phase 4)
+// Step 4: Captura biometrica (selfie + cedula). Phase 4.
+// El provider AWS se activa con KYC_PROVIDER=aws en el server. Sin AWS, las
+// fotos se guardan y la verificacion queda como PENDING para revision manual.
 function renderWizardStep4(body) {
   body.innerHTML =
     '<div class="rw-body">' +
       '<h3>Paso 4 &mdash; Verificacion biometrica</h3>' +
-      '<p class="help">Para mayor seguridad, podemos verificar tu identidad con una foto. Este paso es <strong>opcional</strong>.</p>' +
-      '<div style="background:#fef3c7;border:1px solid #f59e0b;padding:1rem;border-radius:8px;font-size:.8rem;color:#78350f;margin-bottom:1.25rem;">' +
-        '<i class="fas fa-info-circle"></i> La verificacion biometrica automatica estara disponible muy pronto. ' +
-        'Por ahora puedes continuar sin completarla, tu registro quedara como <strong>NONE</strong> y podras verificarlo despues.' +
+      '<p class="help">Para mayor seguridad, captura una foto tipo selfie y una foto del frente de tu cedula. Este paso es <strong>opcional</strong>.</p>' +
+      '<div id="rw-step4-error"></div>' +
+      '<div class="rw-row">' +
+        '<div>' +
+          '<label class="rw-cap-label">Selfie</label>' +
+          '<div id="rw-cap-selfie" class="rw-cap-box">' +
+            '<i class="fas fa-user-circle"></i><span>Sin captura</span>' +
+          '</div>' +
+          '<div style="display:flex;gap:.4rem;margin-top:.4rem;">' +
+            '<button type="button" class="rw-btn rw-btn-secondary" style="flex:1;font-size:.75rem;padding:.5rem;" onclick="wizardCapture(\'selfie\',\'user\')"><i class="fas fa-camera"></i> Camara</button>' +
+            '<label class="rw-btn rw-btn-secondary" style="flex:1;font-size:.75rem;padding:.5rem;cursor:pointer;text-align:center;"><i class="fas fa-upload"></i> Archivo<input type="file" accept="image/*" style="display:none;" onchange="wizardUpload(event,\'selfie\')"></label>' +
+          '</div>' +
+        '</div>' +
+        '<div>' +
+          '<label class="rw-cap-label">Frente de la cedula</label>' +
+          '<div id="rw-cap-front" class="rw-cap-box">' +
+            '<i class="fas fa-id-card"></i><span>Sin captura</span>' +
+          '</div>' +
+          '<div style="display:flex;gap:.4rem;margin-top:.4rem;">' +
+            '<button type="button" class="rw-btn rw-btn-secondary" style="flex:1;font-size:.75rem;padding:.5rem;" onclick="wizardCapture(\'front\',\'environment\')"><i class="fas fa-camera"></i> Camara</button>' +
+            '<label class="rw-btn rw-btn-secondary" style="flex:1;font-size:.75rem;padding:.5rem;cursor:pointer;text-align:center;"><i class="fas fa-upload"></i> Archivo<input type="file" accept="image/*" capture="environment" style="display:none;" onchange="wizardUpload(event,\'front\')"></label>' +
+          '</div>' +
+        '</div>' +
       '</div>' +
-      '<div style="text-align:center;padding:2rem 1rem;background:#f8fafc;border-radius:8px;border:2px dashed #cbd5e1;">' +
-        '<i class="fas fa-camera" style="font-size:3rem;color:#94a3b8;margin-bottom:.75rem;"></i>' +
-        '<p style="color:#64748b;font-size:.85rem;margin:0;">Captura biometrica disponible proximamente</p>' +
+      '<div style="background:#eff6ff;border:1px solid #3b82f6;padding:.85rem 1rem;border-radius:8px;font-size:.78rem;color:#1e40af;margin-top:1.25rem;">' +
+        '<i class="fas fa-info-circle"></i> Si omites este paso, tu verificacion quedara en estado <strong>NONE</strong> y podras completarla despues. ' +
+        'Si capturas las fotos, quedara <strong>PENDING</strong> hasta que un administrador la revise (o automatica si AWS Rekognition esta activado).' +
       '</div>' +
     '</div>' +
+    '<style>' +
+      '.rw-cap-label{display:block;font-size:.8rem;font-weight:600;color:#334155;margin-bottom:.35rem;}' +
+      '.rw-cap-box{height:140px;background:#f8fafc;border:2px dashed #cbd5e1;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#94a3b8;font-size:.75rem;overflow:hidden;}' +
+      '.rw-cap-box i{font-size:2rem;margin-bottom:.35rem;}' +
+      '.rw-cap-box img{width:100%;height:100%;object-fit:cover;border-radius:6px;}' +
+      '.rw-cap-modal{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:1rem;}' +
+      '.rw-cap-modal video{max-width:100%;max-height:60vh;border-radius:8px;background:#000;}' +
+      '.rw-cap-modal-actions{margin-top:1rem;display:flex;gap:.75rem;}' +
+    '</style>' +
     '<div class="rw-footer">' +
       '<button class="rw-btn rw-btn-secondary" onclick="wizardPrev()"><i class="fas fa-arrow-left"></i> Atras</button>' +
-      '<button class="rw-btn rw-btn-primary" onclick="wizardStep4Skip()">Omitir y continuar <i class="fas fa-arrow-right"></i></button>' +
+      '<div style="display:flex;gap:.5rem;">' +
+        '<button class="rw-btn rw-btn-secondary" onclick="wizardStep4Skip()">Omitir <i class="fas fa-forward"></i></button>' +
+        '<button id="rw-step4-next" class="rw-btn rw-btn-primary" onclick="wizardStep4Continue()">Continuar <i class="fas fa-arrow-right"></i></button>' +
+      '</div>' +
     '</div>';
+
+  // re-pintar previews si ya hay capturas previas
+  if (wizardState.bio_selfie_b64) renderCapPreview('selfie', wizardState.bio_selfie_b64);
+  if (wizardState.bio_front_b64)  renderCapPreview('front',  wizardState.bio_front_b64);
+}
+
+function renderCapPreview(slot, dataUrl) {
+  const el = document.getElementById('rw-cap-' + slot);
+  if (!el) return;
+  el.innerHTML = '<img src="' + dataUrl + '" alt="captura">';
+}
+
+async function wizardCapture(slot, facingMode) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    alert('Tu navegador no soporta camara. Usa el boton de Archivo.');
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
+  } catch (e) {
+    alert('No se pudo acceder a la camara: ' + (e.message || e.name));
+    return;
+  }
+  // Modal con video
+  const modal = document.createElement('div');
+  modal.className = 'rw-cap-modal';
+  modal.innerHTML =
+    '<video id="rw-cap-video" autoplay playsinline></video>' +
+    '<div class="rw-cap-modal-actions">' +
+      '<button class="rw-btn rw-btn-primary" id="rw-cap-shot"><i class="fas fa-camera"></i> Capturar</button>' +
+      '<button class="rw-btn rw-btn-secondary" id="rw-cap-cancel">Cancelar</button>' +
+    '</div>';
+  document.body.appendChild(modal);
+  const video = document.getElementById('rw-cap-video');
+  video.srcObject = stream;
+  const cleanup = () => {
+    stream.getTracks().forEach(t => t.stop());
+    modal.remove();
+  };
+  document.getElementById('rw-cap-cancel').onclick = cleanup;
+  document.getElementById('rw-cap-shot').onclick = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    if (slot === 'selfie') wizardState.bio_selfie_b64 = dataUrl;
+    else wizardState.bio_front_b64 = dataUrl;
+    renderCapPreview(slot, dataUrl);
+    cleanup();
+  };
+}
+
+function wizardUpload(event, slot) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.size > 8 * 1024 * 1024) { alert('Archivo demasiado grande (max 8MB)'); return; }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const dataUrl = e.target.result;
+    if (slot === 'selfie') wizardState.bio_selfie_b64 = dataUrl;
+    else wizardState.bio_front_b64 = dataUrl;
+    renderCapPreview(slot, dataUrl);
+  };
+  reader.readAsDataURL(file);
 }
 
 function wizardStep4Skip() {
   wizardState.biometric_skipped = true;
+  wizardState.bio_selfie_b64 = null;
+  wizardState.bio_front_b64 = null;
+  wizardState.step = 5;
+  renderWizardStep();
+}
+
+function wizardStep4Continue() {
+  if (!wizardState.bio_selfie_b64 || !wizardState.bio_front_b64) {
+    document.getElementById('rw-step4-error').innerHTML = '<div class="rw-error">Captura ambas fotos o usa "Omitir" para saltar este paso.</div>';
+    return;
+  }
+  wizardState.biometric_skipped = false;
   wizardState.step = 5;
   renderWizardStep();
 }
@@ -2442,7 +2618,7 @@ function renderWizardStep5(body) {
         '<div style="margin-bottom:.5rem;"><strong>Email:</strong> ' + esc(wizardState.email) + '</div>' +
         '<div style="margin-bottom:.5rem;"><strong>Direccion:</strong> ' + esc(addr) + '</div>' +
         '<div style="margin-bottom:.5rem;"><strong>Redes sociales:</strong> ' + (smCount ? smCount + ' enlazadas' : 'Ninguna') + '</div>' +
-        '<div><strong>Verificacion biometrica:</strong> Pendiente (puede completarse despues)</div>' +
+        '<div><strong>Verificacion biometrica:</strong> ' + (wizardState.biometric_skipped ? 'Omitida (NONE - puede completarse despues)' : 'Sera procesada (PENDING)') + '</div>' +
       '</div>' +
       '<label class="rw-checkbox"><input type="checkbox" id="rw-terms"> <span>Acepto los <strong>Terminos de uso</strong> de la plataforma Algo Diferente.</span></label>' +
       '<label class="rw-checkbox"><input type="checkbox" id="rw-privacy"> <span>Autorizo el tratamiento de mis datos personales conforme a la <strong>Ley 172-13</strong> de Proteccion de Datos.</span></label>' +
@@ -2492,6 +2668,30 @@ async function wizardSubmit() {
       throw new Error(err.error || err.message || 'Error registrando ciudadano');
     }
     const result = await r.json();
+
+    // Si capturo biometrico, enviarlo ahora (fire-and-wait)
+    if (!wizardState.biometric_skipped && wizardState.bio_selfie_b64 && wizardState.bio_front_b64) {
+      try {
+        const bioR = await fetch('/api/biometric/public-capture', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cedula: wizardState.cedula,
+            selfie_b64: wizardState.bio_selfie_b64,
+            cedula_front_b64: wizardState.bio_front_b64
+          })
+        });
+        if (bioR.ok) {
+          const bio = await bioR.json();
+          result.biometric_status = bio.status;
+          result.kyc_provider = bio.provider;
+        }
+      } catch (e) {
+        console.warn('Biometric capture failed:', e.message);
+        // No bloquea el flujo - el ciudadano ya se registro
+      }
+    }
+
     renderWizardSuccess(result);
   } catch (e) {
     errEl.innerHTML = '<div class="rw-error">' + esc(e.message || 'Error desconocido') + '</div>';

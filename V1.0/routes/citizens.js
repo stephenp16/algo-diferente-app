@@ -506,13 +506,31 @@ router.post('/import', async (req, res) => {
 });
 
 // GET /export/excel - Export citizens as JSON for frontend XLSX conversion
+// Soporta filtros de origen (registration_source, source_partner_id, source_landing_id/slug)
+// para entrega de datos a partners.
 router.get('/export/excel', async (req, res) => {
   try {
-    const { province, active } = req.query;
+    const {
+      province, active,
+      registration_source,
+      source_partner_id,
+      source_landing_id,
+      source_landing_slug,
+      from_date, to_date
+    } = req.query;
     const where = {};
 
     if (province) where.province = province;
     if (active !== undefined) where.active = active === 'true';
+    if (registration_source) where.registration_source = registration_source;
+    if (source_partner_id) where.source_partner_id = source_partner_id;
+    if (source_landing_id) where.source_landing_id = source_landing_id;
+    if (source_landing_slug) where.source_landing_slug = source_landing_slug;
+    if (from_date || to_date) {
+      where.created_at = {};
+      if (from_date) where.created_at[Op.gte] = new Date(from_date);
+      if (to_date) where.created_at[Op.lte] = new Date(to_date + 'T23:59:59');
+    }
 
     const citizens = await Citizen.findAll({
       where,
@@ -523,6 +541,8 @@ router.get('/export/excel', async (req, res) => {
 
     res.json({
       message: `${citizens.length} ciudadanos exportados exitosamente`,
+      total: citizens.length,
+      filters_applied: { province, active, registration_source, source_partner_id, source_landing_id, source_landing_slug, from_date, to_date },
       data: citizens
     });
   } catch (err) {
