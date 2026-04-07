@@ -189,7 +189,71 @@ const startServer = async () => {
     await db.sequelize.authenticate();
     console.log('MySQL connected successfully');
 
-    // Sync all models (alter in dev, no force)
+    // ============================================================
+    // Defensive migrations - se ejecutan ANTES de sync() para garantizar
+    // que las columnas nuevas existen aunque NODE_ENV !== 'development'.
+    // Es idempotente: usa IF NOT EXISTS o cattch silenciosos.
+    // ============================================================
+    const safeAlter = async (sql, label) => {
+      try {
+        await db.sequelize.query(sql);
+        console.log('[migration] OK:', label);
+      } catch (e) {
+        // Ignorar "Duplicate column" / "Duplicate key" / "check that column/key exists"
+        if (/Duplicate (column|key)/i.test(e.message) || /already exists/i.test(e.message)) {
+          // Ya aplicado, ok
+        } else {
+          console.warn('[migration] skip:', label, '-', e.message);
+        }
+      }
+    };
+
+    // Phase 2: origin tracking
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN registration_source VARCHAR(64) DEFAULT 'unknown'",
+      'citizens.registration_source'
+    );
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN source_landing_id CHAR(36) NULL",
+      'citizens.source_landing_id'
+    );
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN source_landing_slug VARCHAR(255) NULL",
+      'citizens.source_landing_slug'
+    );
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN source_partner_id CHAR(36) NULL",
+      'citizens.source_partner_id'
+    );
+    // Phase 3: social media + biometrico
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN social_media JSON NULL",
+      'citizens.social_media'
+    );
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN biometric_status ENUM('NONE','PENDING','VERIFIED','REJECTED') DEFAULT 'NONE'",
+      'citizens.biometric_status'
+    );
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN biometric_verification_id CHAR(36) NULL",
+      'citizens.biometric_verification_id'
+    );
+    // Indices (despues de las columnas)
+    await safeAlter(
+      "CREATE INDEX idx_citizens_registration_source ON citizens (registration_source)",
+      'idx registration_source'
+    );
+    await safeAlter(
+      "CREATE INDEX idx_citizens_source_partner_id ON citizens (source_partner_id)",
+      'idx source_partner_id'
+    );
+    await safeAlter(
+      "CREATE INDEX idx_citizens_source_landing_id ON citizens (source_landing_id)",
+      'idx source_landing_id'
+    );
+
+    // Sync all models (alter solo en dev; las migraciones defensivas
+    // de arriba ya garantizan el schema critico para produccion)
     await db.sequelize.sync({ alter: process.env.NODE_ENV === 'development' });
     console.log('Database synced');
 
