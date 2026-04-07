@@ -238,18 +238,58 @@ const startServer = async () => {
       "ALTER TABLE citizens ADD COLUMN biometric_verification_id CHAR(36) NULL",
       'citizens.biometric_verification_id'
     );
+    // Phase 2: surveys publicas
+    await safeAlter(
+      "ALTER TABLE surveys ADD COLUMN slug VARCHAR(255) NULL UNIQUE",
+      'surveys.slug'
+    );
+    await safeAlter(
+      "ALTER TABLE surveys ADD COLUMN share_token VARCHAR(64) NULL UNIQUE",
+      'surveys.share_token'
+    );
+    await safeAlter(
+      "ALTER TABLE surveys ADD COLUMN public_enabled TINYINT(1) DEFAULT 0",
+      'surveys.public_enabled'
+    );
+    await safeAlter(
+      "ALTER TABLE surveys ADD COLUMN public_response_count INT DEFAULT 0",
+      'surveys.public_response_count'
+    );
+
+    // Phase 2: landing_pages 3 modos
+    await safeAlter(
+      "ALTER TABLE landing_pages ADD COLUMN landing_type ENUM('template','custom_html','external_url') NOT NULL DEFAULT 'template'",
+      'landing_pages.landing_type'
+    );
+    await safeAlter(
+      "ALTER TABLE landing_pages ADD COLUMN custom_html LONGTEXT NULL",
+      'landing_pages.custom_html'
+    );
+    await safeAlter(
+      "ALTER TABLE landing_pages ADD COLUMN external_url VARCHAR(2048) NULL",
+      'landing_pages.external_url'
+    );
+
     // Indices (despues de las columnas)
     await safeAlter(
       "CREATE INDEX idx_citizens_registration_source ON citizens (registration_source)",
-      'idx registration_source'
+      'idx citizens.registration_source'
     );
     await safeAlter(
       "CREATE INDEX idx_citizens_source_partner_id ON citizens (source_partner_id)",
-      'idx source_partner_id'
+      'idx citizens.source_partner_id'
     );
     await safeAlter(
       "CREATE INDEX idx_citizens_source_landing_id ON citizens (source_landing_id)",
-      'idx source_landing_id'
+      'idx citizens.source_landing_id'
+    );
+    await safeAlter(
+      "CREATE INDEX idx_surveys_public_enabled ON surveys (public_enabled)",
+      'idx surveys.public_enabled'
+    );
+    await safeAlter(
+      "CREATE INDEX idx_landing_pages_landing_type ON landing_pages (landing_type)",
+      'idx landing_pages.landing_type'
     );
 
     // Sync all models (alter solo en dev; las migraciones defensivas
