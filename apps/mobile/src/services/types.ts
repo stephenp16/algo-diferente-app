@@ -30,6 +30,16 @@ export interface Citizen {
   college: College | null;
 }
 
+export interface SocialMedia {
+  facebook?: string;
+  instagram?: string;
+  tiktok?: string;
+  x?: string;
+  whatsapp?: string;
+  linkedin?: string;
+  youtube?: string;
+}
+
 export interface MemberRegisterPayload {
   dni: string;
   phone_number: string;
@@ -47,6 +57,7 @@ export interface MemberRegisterPayload {
   privacy_ok: boolean;
   terms_version?: string;
   privacy_version?: string;
+  social_media?: SocialMedia;
 }
 
 export interface MemberRegisterResponse {

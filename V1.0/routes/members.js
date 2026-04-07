@@ -105,6 +105,15 @@ router.post('/', async (req, res) => {
       citizen = await Citizen.findOne({ where: { cedula }, transaction: t });
     }
 
+    // Phase 7: limpiar redes sociales para que solo entren keys conocidas
+    const ALLOWED_SOCIAL = ['facebook', 'instagram', 'tiktok', 'x', 'twitter', 'whatsapp', 'linkedin', 'youtube'];
+    const cleanSocial = {};
+    if (body.social_media && typeof body.social_media === 'object') {
+      for (const k of ALLOWED_SOCIAL) {
+        if (body.social_media[k]) cleanSocial[k] = String(body.social_media[k]).slice(0, 256);
+      }
+    }
+
     if (!citizen) {
       citizen = await Citizen.create(
         {
@@ -120,10 +129,15 @@ router.post('/', async (req, res) => {
           registration_source: body.registered_from_platform || 'mobile_app',
           registration_ip: req.ip,
           active: true,
+          social_media: cleanSocial,
           additional_data: { padron_synced_at: new Date() },
         },
         { transaction: t }
       );
+    } else if (Object.keys(cleanSocial).length) {
+      // Merge social media en citizen existente (no sobrescribe valores ya guardados)
+      const merged = { ...(citizen.social_media || {}), ...cleanSocial };
+      await citizen.update({ social_media: merged }, { transaction: t });
     }
 
     // 4) crear o reactivar Member

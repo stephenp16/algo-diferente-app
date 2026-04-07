@@ -78,6 +78,39 @@
             </div>
           </div>
 
+          <!-- Phase 7: redes sociales (todas opcionales) -->
+          <div class="social-block">
+            <h6 class="mt-3 mb-2 fw-bold">Redes sociales <small class="text-muted">(opcional)</small></h6>
+            <div class="form-group mb-2">
+              <label class="form-label" for="sm_facebook">Facebook</label>
+              <input type="text" name="sm_facebook" id="sm_facebook" class="form-control" placeholder="facebook.com/usuario">
+            </div>
+            <div class="form-group mb-2">
+              <label class="form-label" for="sm_instagram">Instagram</label>
+              <input type="text" name="sm_instagram" id="sm_instagram" class="form-control" placeholder="@usuario">
+            </div>
+            <div class="form-group mb-2">
+              <label class="form-label" for="sm_tiktok">TikTok</label>
+              <input type="text" name="sm_tiktok" id="sm_tiktok" class="form-control" placeholder="@usuario">
+            </div>
+            <div class="form-group mb-2">
+              <label class="form-label" for="sm_x">X (Twitter)</label>
+              <input type="text" name="sm_x" id="sm_x" class="form-control" placeholder="@usuario">
+            </div>
+            <div class="form-group mb-2">
+              <label class="form-label" for="sm_whatsapp">WhatsApp</label>
+              <input type="tel" name="sm_whatsapp" id="sm_whatsapp" class="form-control" placeholder="809-000-0000">
+            </div>
+            <div class="form-group mb-2">
+              <label class="form-label" for="sm_linkedin">LinkedIn</label>
+              <input type="text" name="sm_linkedin" id="sm_linkedin" class="form-control" placeholder="linkedin.com/in/usuario">
+            </div>
+            <div class="form-group mb-3">
+              <label class="form-label" for="sm_youtube">YouTube</label>
+              <input type="text" name="sm_youtube" id="sm_youtube" class="form-control" placeholder="youtube.com/@canal">
+            </div>
+          </div>
+
           <div class="form-group mb-3">
             <div class="form-check">
               <label class="form-check-label" for="terms_ok">Acepto los <a href="#" @click.prevent="showTermsAndConditions">Términos y condiciones</a></label>
@@ -144,6 +177,15 @@ const submitRegisterMemberForm = async () => {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const fd = new FormData(form);
+
+  // Phase 7: construir social_media solo con campos no vacios
+  const socialMedia: Record<string, string> = {};
+  const smKeys = ['facebook', 'instagram', 'tiktok', 'x', 'whatsapp', 'linkedin', 'youtube'];
+  for (const k of smKeys) {
+    const v = String(fd.get('sm_' + k) || '').trim();
+    if (v) socialMedia[k] = v;
+  }
+
   const payload: MemberRegisterPayload = {
     dni: citizen.dni,
     phone_number: String(fd.get('phone') || ''),
@@ -161,6 +203,7 @@ const submitRegisterMemberForm = async () => {
     privacy_ok: fd.get('privacy_ok') === 'on',
     terms_version: '2025-01-25',
     privacy_version: '2025-01-25',
+    ...(Object.keys(socialMedia).length ? { social_media: socialMedia } : {}),
   };
 
   try {
