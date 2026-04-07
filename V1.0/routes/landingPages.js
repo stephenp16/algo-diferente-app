@@ -56,18 +56,50 @@ router.get('/:slug', async (req, res) => {
   }
 });
 
+// Validaciones helpers para landing_type
+function validateLandingTypeFields(body) {
+  const { landing_type, custom_html, external_url } = body;
+  if (landing_type === 'custom_html') {
+    if (!custom_html || typeof custom_html !== 'string' || custom_html.trim().length === 0) {
+      return 'custom_html es requerido cuando landing_type=custom_html';
+    }
+    if (custom_html.length > 5 * 1024 * 1024) {
+      return 'custom_html excede el limite de 5MB';
+    }
+  }
+  if (landing_type === 'external_url') {
+    if (!external_url || typeof external_url !== 'string') {
+      return 'external_url es requerido cuando landing_type=external_url';
+    }
+    try {
+      const u = new URL(external_url);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+        return 'external_url debe usar http o https';
+      }
+    } catch (e) {
+      return 'external_url no es una URL valida';
+    }
+  }
+  return null;
+}
+
 // POST / - Crear landing page
 router.post('/', authenticate, async (req, res) => {
   try {
     const {
       title, description, partner_id, logo_url, primary_color,
       secondary_color, background_url, welcome_text, additional_questions,
-      requires_email, phone_required, location_required
+      requires_email, phone_required, location_required,
+      landing_type, custom_html, external_url
     } = req.body;
 
     if (!title || !partner_id) {
       return res.status(400).json({ error: 'Titulo y partner_id son requeridos' });
     }
+
+    // Validar campos segun tipo
+    const typeErr = validateLandingTypeFields(req.body);
+    if (typeErr) return res.status(422).json({ error: typeErr });
 
     // Verificar que el partner existe
     const partner = await Partner.findByPk(partner_id);
@@ -83,8 +115,8 @@ router.post('/', authenticate, async (req, res) => {
       });
     }
 
-    // Generar slug unico a partir del titulo
-    let slug = slugify(title);
+    // Generar slug unico a partir del titulo (o usar el provisto en body si es valido)
+    let slug = req.body.slug ? slugify(req.body.slug) : slugify(title);
     const existingSlug = await LandingPage.findOne({ where: { slug } });
     if (existingSlug) {
       slug = `${slug}-${Date.now()}`;
@@ -103,7 +135,10 @@ router.post('/', authenticate, async (req, res) => {
       additional_questions,
       requires_email,
       phone_required,
-      location_required
+      location_required,
+      landing_type: landing_type || 'template',
+      custom_html: landing_type === 'custom_html' ? custom_html : null,
+      external_url: landing_type === 'external_url' ? external_url : null
     });
 
     res.status(201).json({
@@ -124,10 +159,15 @@ router.put('/:id', authenticate, async (req, res) => {
       return res.status(404).json({ error: 'Landing page no encontrada' });
     }
 
+    // Validar campos segun tipo
+    const typeErr = validateLandingTypeFields(req.body);
+    if (typeErr) return res.status(422).json({ error: typeErr });
+
     const {
       title, description, logo_url, primary_color, secondary_color,
       background_url, welcome_text, additional_questions, active,
-      requires_email, phone_required, location_required
+      requires_email, phone_required, location_required,
+      landing_type, custom_html, external_url
     } = req.body;
 
     // Si cambia el titulo, regenerar slug
@@ -136,6 +176,13 @@ router.put('/:id', authenticate, async (req, res) => {
       background_url, welcome_text, additional_questions, active,
       requires_email, phone_required, location_required
     };
+
+    if (landing_type !== undefined) {
+      updateData.landing_type = landing_type;
+      // Limpiar campos de los otros modos cuando se cambia
+      updateData.custom_html = landing_type === 'custom_html' ? custom_html : null;
+      updateData.external_url = landing_type === 'external_url' ? external_url : null;
+    }
 
     if (title && title !== landingPage.title) {
       let newSlug = slugify(title);
@@ -214,7 +261,7 @@ router.post('/:slug/register', async (req, res) => {
     let citizen = await Citizen.findOne({ where: { cedula: cedula.replace(/[-\s]/g, '') } });
 
     if (citizen) {
-      // Actualizar datos si ya existe
+      // Actualizar datos si ya existe (mantener el origen del PRIMER registro)
       await citizen.update({
         email: email || citizen.email,
         phone: phone || citizen.phone,
@@ -222,6 +269,7 @@ router.post('/:slug/register', async (req, res) => {
         additional_data: { ...citizen.additional_data, ...additional_data }
       });
     } else {
+      // Origen rastreable: tracking explicito de landing + partner para exportacion
       citizen = await Citizen.create({
         cedula: cedula.replace(/[-\s]/g, ''),
         full_name,
@@ -232,7 +280,11 @@ router.post('/:slug/register', async (req, res) => {
         birth_date,
         gender,
         additional_data,
-        registration_source: landingPage.partner.company_name,
+        registration_source: 'partner_landing',
+        source_landing_id: landingPage.id,
+        source_landing_slug: landingPage.slug,
+        source_partner_id: landingPage.partner_id,
+        registration_ip: req.ip,
         data_consent: true,
         consent_date: new Date()
       });

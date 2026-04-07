@@ -51,8 +51,28 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.JSON,
       defaultValue: {}
     },
+    // Origen del registro (para exportacion y trazabilidad)
     registration_source: {
-      type: DataTypes.STRING(255)
+      type: DataTypes.STRING(64),
+      defaultValue: 'unknown'
+      // Valores: 'admin_create' | 'public_landing' | 'partner_landing' | 'mobile_app'
+      //          | 'bulk_import' | 'self_register' | 'unknown'
+    },
+    // Si vino de una landing page especifica de un partner, esto se popula
+    source_landing_id: {
+      type: DataTypes.CHAR(36),
+      allowNull: true
+      // FK virtual a landing_pages.id
+    },
+    source_landing_slug: {
+      type: DataTypes.STRING(255),
+      allowNull: true
+      // Snapshot del slug al momento del registro (por si la landing se borra/renombra)
+    },
+    source_partner_id: {
+      type: DataTypes.CHAR(36),
+      allowNull: true
+      // FK virtual a partners.id - permite "dame todos los ciudadanos del partner X"
     },
     registration_ip: {
       type: DataTypes.STRING(45)
@@ -80,7 +100,10 @@ module.exports = (sequelize, DataTypes) => {
       { fields: ['email'] },
       { fields: ['province'] },
       { fields: ['administrative_zone'] },
-      { fields: ['active'] }
+      { fields: ['active'] },
+      { fields: ['registration_source'] },
+      { fields: ['source_partner_id'] },
+      { fields: ['source_landing_id'] }
     ]
   });
 

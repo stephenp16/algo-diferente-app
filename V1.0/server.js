@@ -104,10 +104,49 @@ app.use('/api/members', memberRoutes);
 app.use('/api/padron', padronRoutes);
 
 // ============================================================
-// Public Landing Page Route (no auth)
+// Public Landing Page Route (no auth) - sirve los 3 modos:
+//   - template:      sirve el SPA, el cliente renderiza con welcome_text/colors
+//   - custom_html:   sirve el HTML completo del campo custom_html
+//   - external_url:  redirect 302 a la URL externa
 // ============================================================
-app.get('/landing/:slug', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+app.get('/landing/:slug', async (req, res) => {
+  try {
+    const landingPage = await db.LandingPage.findOne({
+      where: { slug: req.params.slug, active: true }
+    });
+    if (!landingPage) {
+      return res.status(404).sendFile(path.join(__dirname, 'public', 'index.html'));
+    }
+    // Incrementar contador de visitas (fire and forget)
+    landingPage.increment('total_visits').catch(() => {});
+
+    if (landingPage.landing_type === 'external_url' && landingPage.external_url) {
+      return res.redirect(302, landingPage.external_url);
+    }
+    if (landingPage.landing_type === 'custom_html' && landingPage.custom_html) {
+      res.set('Content-Type', 'text/html; charset=utf-8');
+      // Inyectar un script al final del HTML que permita capturar registros via API
+      const script =
+        '\n<script>\n' +
+        'window.ALGODIFERENTE_LANDING = ' + JSON.stringify({
+          slug: landingPage.slug,
+          partner_id: landingPage.partner_id,
+          requires_email: landingPage.requires_email,
+          phone_required: landingPage.phone_required,
+          register_endpoint: '/api/landing-pages/' + landingPage.slug + '/register'
+        }) + ';\n' +
+        '</script>\n';
+      const html = landingPage.custom_html.includes('</body>')
+        ? landingPage.custom_html.replace('</body>', script + '</body>')
+        : landingPage.custom_html + script;
+      return res.send(html);
+    }
+    // Modo template: sirve el SPA, el cliente lee la landing por API y renderiza
+    return res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  } catch (err) {
+    console.error('Error sirviendo landing:', err);
+    return res.status(500).send('Error interno');
+  }
 });
 
 // SPA fallback

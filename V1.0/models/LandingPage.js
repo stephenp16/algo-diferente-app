@@ -66,6 +66,23 @@ module.exports = (sequelize, DataTypes) => {
     conversion_rate: {
       type: DataTypes.DECIMAL(5, 2),
       defaultValue: 0
+    },
+    // FEEDBACK USUARIO: 3 modos de landing
+    // - 'template' (default): usa welcome_text/colors/etc del backoffice (modo original)
+    // - 'custom_html': el usuario sube/pega un HTML completo que se sirve tal cual
+    // - 'external_url': landing alojada externamente, se hace redirect 302
+    landing_type: {
+      type: DataTypes.ENUM('template', 'custom_html', 'external_url'),
+      defaultValue: 'template',
+      allowNull: false
+    },
+    custom_html: {
+      type: DataTypes.TEXT('long'), // hasta 4GB - suficiente para landings completas
+      allowNull: true
+    },
+    external_url: {
+      type: DataTypes.STRING(2048),
+      allowNull: true
     }
   }, {
     tableName: 'landing_pages',
@@ -74,7 +91,8 @@ module.exports = (sequelize, DataTypes) => {
     indexes: [
       { fields: ['slug'] },
       { fields: ['partner_id'] },
-      { fields: ['active'] }
+      { fields: ['active'] },
+      { fields: ['landing_type'] }
     ]
   });
 

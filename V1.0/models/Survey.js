@@ -58,6 +58,25 @@ module.exports = (sequelize, DataTypes) => {
     max_responses_per_user: {
       type: DataTypes.INTEGER,
       defaultValue: 1
+    },
+    // Phase 2: enlaces publicos compartibles
+    slug: {
+      type: DataTypes.STRING(255),
+      unique: true,
+      allowNull: true
+    },
+    share_token: {
+      type: DataTypes.STRING(64),
+      unique: true,
+      allowNull: true
+    },
+    public_enabled: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: false
+    },
+    public_response_count: {
+      type: DataTypes.INTEGER,
+      defaultValue: 0
     }
   }, {
     tableName: 'surveys',
@@ -67,7 +86,10 @@ module.exports = (sequelize, DataTypes) => {
       { fields: ['creator_id'] },
       { fields: ['partner_id'] },
       { fields: ['status'] },
-      { fields: ['start_date', 'end_date'] }
+      { fields: ['start_date', 'end_date'] },
+      { fields: ['slug'] },
+      { fields: ['share_token'] },
+      { fields: ['public_enabled'] }
     ]
   });
 

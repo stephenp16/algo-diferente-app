@@ -53,10 +53,20 @@ router.get('/stats/summary', async (req, res) => {
   }
 });
 
-// GET / - List citizens with pagination and search
+// GET / - List citizens with pagination, search and source filtering
 router.get('/', async (req, res) => {
   try {
-    const { page = 1, limit = 20, search, province } = req.query;
+    const {
+      page = 1,
+      limit = 20,
+      search,
+      province,
+      registration_source,    // categoria: admin_create, public_landing, partner_landing, mobile_app, etc
+      source_landing_id,      // landing especifica
+      source_landing_slug,    // alternativa por slug
+      source_partner_id,      // todos los registros de un partner (across landings)
+      active
+    } = req.query;
 
     const where = {};
 
@@ -69,9 +79,12 @@ router.get('/', async (req, res) => {
       ];
     }
 
-    if (province) {
-      where.province = province;
-    }
+    if (province) where.province = province;
+    if (active !== undefined) where.active = active === 'true';
+    if (registration_source) where.registration_source = registration_source;
+    if (source_landing_id) where.source_landing_id = source_landing_id;
+    if (source_landing_slug) where.source_landing_slug = source_landing_slug;
+    if (source_partner_id) where.source_partner_id = source_partner_id;
 
     const query = paginate({
       where,
