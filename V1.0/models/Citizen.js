@@ -51,6 +51,21 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.JSON,
       defaultValue: {}
     },
+    // Phase 3: redes sociales como JSON estructurado
+    social_media: {
+      type: DataTypes.JSON,
+      defaultValue: {}
+      // Esquema: {facebook, instagram, tiktok, x, whatsapp, linkedin, youtube}
+    },
+    // Phase 4: estado de la verificacion biometrica del ciudadano
+    biometric_status: {
+      type: DataTypes.ENUM('NONE', 'PENDING', 'VERIFIED', 'REJECTED'),
+      defaultValue: 'NONE'
+    },
+    biometric_verification_id: {
+      type: DataTypes.CHAR(36),
+      allowNull: true
+    },
     // Origen del registro (para exportacion y trazabilidad)
     registration_source: {
       type: DataTypes.STRING(64),

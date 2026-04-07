@@ -5,8 +5,206 @@ const { Citizen, BiometricVerification, SocialInfluencer, sequelize } = require(
 const { authenticate } = require('../middleware/auth');
 const { validateCedula } = require('../utils/cedula');
 const { paginate, buildPaginationMeta, getDeviceHash } = require('../utils/helpers');
+const padronClient = require('../services/padronClient');
 
-// All routes require authentication
+// Optional rate limiter para endpoints publicos (carga si esta instalado)
+let publicRegisterLimiter = (req, res, next) => next();
+let publicReadLimiter = (req, res, next) => next();
+try {
+  const rateLimit = require('express-rate-limit');
+  publicRegisterLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 5, // 5 registros/min por IP
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'RATE_LIMIT', message: 'Demasiados intentos de registro, espera un minuto' }
+  });
+  publicReadLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'RATE_LIMIT', message: 'Demasiadas consultas, espera un minuto' }
+  });
+} catch (_) {}
+
+// ============================================================
+// PHASE 3: ENDPOINTS PUBLICOS (sin auth) - DEBEN IR ANTES de router.use(authenticate)
+// ============================================================
+
+/**
+ * GET /api/citizens/registration-status/:cedula
+ * Verifica si una cedula ya esta registrada (publico, para feedback en wizard).
+ * No revela datos personales, solo {exists, has_biometric, source}.
+ */
+router.get('/registration-status/:cedula', publicReadLimiter, async (req, res) => {
+  try {
+    const v = validateCedula(req.params.cedula);
+    if (!v.valid) return res.status(422).json({ error: 'INVALID_CEDULA', message: v.error });
+
+    const citizen = await Citizen.findOne({
+      where: { cedula: v.formatted },
+      attributes: ['id', 'biometric_status', 'registration_source', 'active']
+    });
+
+    if (!citizen) {
+      return res.json({ exists: false });
+    }
+    return res.json({
+      exists: true,
+      active: citizen.active,
+      has_biometric: citizen.biometric_status === 'VERIFIED',
+      biometric_status: citizen.biometric_status,
+      registration_source: citizen.registration_source
+    });
+  } catch (err) {
+    console.error('Error en registration-status:', err);
+    res.status(500).json({ error: 'Error en consulta' });
+  }
+});
+
+/**
+ * POST /api/citizens/public-register
+ * Registro publico desde el landing/wizard. Sin auth, rate-limit 5/min por IP.
+ *
+ * Pipeline:
+ * 1. Valida cedula (Luhn DR)
+ * 2. Lookup en padron-api - si no existe, 422
+ * 3. Si el ciudadano ya existe en nuestra DB, hace upsert (no rechaza)
+ * 4. Si no, crea Citizen con datos del padron + redes sociales + direccion
+ * 5. registration_source='public_landing' (o el que venga del body)
+ * 6. biometric_status='NONE' por defecto (Phase 4 lo cambia a PENDING)
+ */
+router.post('/public-register', publicRegisterLimiter, async (req, res) => {
+  try {
+    const {
+      cedula,
+      phone,
+      email,
+      social_media,
+      use_alt_address,
+      residence_province,
+      residence_municipality,
+      residence_neighborhood,
+      residence_address,
+      terms_ok,
+      privacy_ok,
+      registration_source
+    } = req.body || {};
+
+    // Validacion basica
+    const cedulaCheck = validateCedula(cedula);
+    if (!cedulaCheck.valid) {
+      return res.status(422).json({ error: 'INVALID_CEDULA', message: cedulaCheck.error });
+    }
+    if (!phone || String(phone).trim().length < 7) {
+      return res.status(422).json({ error: 'PHONE_REQUIRED', message: 'Telefono requerido' });
+    }
+    if (!terms_ok || !privacy_ok) {
+      return res.status(422).json({ error: 'CONSENT_REQUIRED', message: 'Debes aceptar los terminos y la politica de privacidad' });
+    }
+
+    // Lookup en padron
+    let padronCitizen;
+    try {
+      padronCitizen = await padronClient.getCitizen(cedulaCheck.raw || cedulaCheck.formatted.replace(/-/g, ''));
+    } catch (err) {
+      if (err.code === 'NOT_FOUND' || (err.status === 404)) {
+        return res.status(422).json({
+          error: 'NOT_IN_PADRON',
+          message: 'Esta cedula no se encuentra en el padron electoral'
+        });
+      }
+      console.error('[public-register] padron lookup fallo:', err.message);
+      return res.status(503).json({ error: 'PADRON_UNAVAILABLE', message: 'Servicio de padron no disponible' });
+    }
+
+    // Validacion de redes sociales (limpia URLs/handles)
+    const cleanSocial = {};
+    if (social_media && typeof social_media === 'object') {
+      const allowedKeys = ['facebook', 'instagram', 'tiktok', 'x', 'twitter', 'whatsapp', 'linkedin', 'youtube'];
+      allowedKeys.forEach(k => {
+        const val = social_media[k];
+        if (val && typeof val === 'string' && val.trim().length > 0 && val.length < 500) {
+          cleanSocial[k] = val.trim();
+        }
+      });
+    }
+
+    // Upsert
+    let citizen = await Citizen.findOne({ where: { cedula: cedulaCheck.formatted } });
+    const isNew = !citizen;
+
+    const baseData = {
+      full_name: padronCitizen.first_name || '',
+      last_name: padronCitizen.last_name || '',
+      birth_date: padronCitizen.birth_date || null,
+      gender: padronCitizen.sex_type === 'male' ? 'M' : (padronCitizen.sex_type === 'female' ? 'F' : null),
+      email: email || null,
+      phone: phone,
+      province: use_alt_address ? (residence_province || null) : (padronCitizen.province && padronCitizen.province.name) || null,
+      administrative_zone: use_alt_address ? (residence_municipality || null) : null,
+      neighborhood: use_alt_address ? (residence_neighborhood || null) : null,
+      full_address: use_alt_address ? (residence_address || null) : null,
+      social_media: cleanSocial,
+      registration_ip: req.ip,
+      device_hash: getDeviceHash(req.headers['user-agent']),
+      data_consent: true,
+      consent_date: new Date(),
+      additional_data: {
+        padron_synced_at: new Date(),
+        accepted_terms_at: new Date(),
+        terms_version: '2025-01-25',
+        privacy_version: '2025-01-25'
+      }
+    };
+
+    if (citizen) {
+      // Update parcial - mantiene campos previos llenos
+      const updateFields = {
+        phone: phone || citizen.phone,
+        email: email || citizen.email
+      };
+      // Si llego social_media nuevo, hacer merge no-destructivo
+      if (Object.keys(cleanSocial).length > 0) {
+        updateFields.social_media = { ...(citizen.social_media || {}), ...cleanSocial };
+      }
+      if (use_alt_address) {
+        updateFields.province = residence_province || citizen.province;
+        updateFields.administrative_zone = residence_municipality || citizen.administrative_zone;
+        updateFields.neighborhood = residence_neighborhood || citizen.neighborhood;
+        updateFields.full_address = residence_address || citizen.full_address;
+      }
+      await citizen.update(updateFields);
+    } else {
+      citizen = await Citizen.create({
+        cedula: cedulaCheck.formatted,
+        ...baseData,
+        registration_source: registration_source || 'public_landing',
+        biometric_status: 'NONE',
+        active: true
+      });
+    }
+
+    res.status(isNew ? 201 : 200).json({
+      message: isNew ? 'Registro exitoso' : 'Datos actualizados',
+      citizen_id: citizen.id,
+      biometric_status: citizen.biometric_status,
+      first_name: padronCitizen.first_name,
+      last_name: padronCitizen.last_name,
+      is_new: isNew
+    });
+  } catch (err) {
+    console.error('[public-register] error:', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR', message: 'Error al procesar el registro' });
+  }
+});
+
+// ============================================================
+// FIN ENDPOINTS PUBLICOS - de aqui en adelante requieren auth
+// ============================================================
+
+// All other routes require authentication
 router.use(authenticate);
 
 // GET /stats/summary - Must be before /:id to avoid conflict
