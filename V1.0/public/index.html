@@ -988,6 +988,267 @@ function validatePhoneDR(s) {
   return true;
 }
 
+/* ===================== GOOGLE MAPS LOCATION PICKER (Phase 5) ===================== */
+
+// Estado global del SDK de Google Maps
+window.GMAPS = {
+  loaded: false,
+  loading: false,
+  apiKey: null,
+  callbacks: []
+};
+
+/**
+ * Carga el SDK de Google Maps de forma diferida. Si la API key esta configurada
+ * en el backend (env var GOOGLE_MAPS_API_KEY), se carga al primer uso. Si no,
+ * el componente se degrada a inputs lat/lng manuales.
+ *
+ * @returns {Promise<boolean>} true si el SDK quedo cargado, false si no hay key.
+ */
+async function loadGoogleMapsSDK() {
+  if (window.GMAPS.loaded) return true;
+  if (window.GMAPS.loading) {
+    return new Promise(resolve => window.GMAPS.callbacks.push(resolve));
+  }
+  window.GMAPS.loading = true;
+
+  // Obtener API key del backend
+  let apiKey = window.GMAPS.apiKey;
+  if (!apiKey) {
+    try {
+      const r = await fetch('/api/config/public');
+      const cfg = await r.json();
+      apiKey = cfg.google_maps_api_key;
+      window.GMAPS.apiKey = apiKey;
+    } catch (e) {
+      console.warn('No se pudo cargar config publica:', e.message);
+    }
+  }
+
+  if (!apiKey) {
+    window.GMAPS.loading = false;
+    window.GMAPS.callbacks.forEach(cb => cb(false));
+    window.GMAPS.callbacks = [];
+    return false;
+  }
+
+  // Cargar el script de Google Maps
+  return new Promise(resolve => {
+    const cbName = '__gmapsCallback_' + Date.now();
+    window[cbName] = () => {
+      window.GMAPS.loaded = true;
+      window.GMAPS.loading = false;
+      window.GMAPS.callbacks.forEach(cb => cb(true));
+      window.GMAPS.callbacks = [];
+      delete window[cbName];
+      resolve(true);
+    };
+    const script = document.createElement('script');
+    script.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(apiKey) +
+      '&libraries=places&language=es&region=DO&callback=' + cbName;
+    script.async = true;
+    script.defer = true;
+    script.onerror = () => {
+      console.error('Error cargando Google Maps SDK');
+      window.GMAPS.loading = false;
+      window.GMAPS.callbacks.forEach(cb => cb(false));
+      window.GMAPS.callbacks = [];
+      resolve(false);
+    };
+    document.head.appendChild(script);
+  });
+}
+
+/**
+ * Monta un selector de ubicacion en un contenedor. Si Google Maps esta disponible,
+ * renderiza un input con Places Autocomplete + mapa interactivo + marker draggable.
+ * Si no, degrada a inputs lat/lng manuales.
+ *
+ * @param {string} containerId - id del div donde montar el picker
+ * @param {object} options - { lat, lng, address, onChange }
+ *   onChange recibe { lat, lng, place_id, formatted_address, province, country }
+ */
+async function mountLocationPicker(containerId, options) {
+  options = options || {};
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const initial = {
+    lat: options.lat || null,
+    lng: options.lng || null,
+    address: options.address || '',
+    formatted_address: options.formatted_address || options.address || '',
+    place_id: options.place_id || null,
+    province: options.province || null,
+    country: options.country || 'DO'
+  };
+
+  // Renderizar shell
+  container.innerHTML =
+    '<div class="form-group">' +
+      '<label>Buscar direccion</label>' +
+      '<input class="form-control" id="' + containerId + '-search" type="text" value="' + esc(initial.formatted_address) + '" placeholder="Av. Principal #123, Santo Domingo">' +
+    '</div>' +
+    '<div id="' + containerId + '-map" style="width:100%;height:280px;border-radius:6px;background:#f1f5f9;margin-bottom:.5rem;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:.8rem;">Cargando mapa...</div>' +
+    '<div class="form-row" style="margin-top:.5rem;">' +
+      '<div class="form-group"><label>Latitud</label><input class="form-control" type="number" step="any" id="' + containerId + '-lat" value="' + (initial.lat||'') + '" readonly></div>' +
+      '<div class="form-group"><label>Longitud</label><input class="form-control" type="number" step="any" id="' + containerId + '-lng" value="' + (initial.lng||'') + '" readonly></div>' +
+    '</div>';
+
+  const searchInput = document.getElementById(containerId + '-search');
+  const mapEl = document.getElementById(containerId + '-map');
+  const latEl = document.getElementById(containerId + '-lat');
+  const lngEl = document.getElementById(containerId + '-lng');
+
+  // Estado mutable del picker
+  const picker = {
+    map: null,
+    marker: null,
+    autocomplete: null,
+    value: initial,
+    fire: () => { if (typeof options.onChange === 'function') options.onChange(picker.value); }
+  };
+
+  const ok = await loadGoogleMapsSDK();
+
+  if (!ok || !window.google || !window.google.maps) {
+    // Modo degradado: input de direccion + lat/lng manual editable
+    mapEl.style.display = 'none';
+    latEl.removeAttribute('readonly');
+    lngEl.removeAttribute('readonly');
+    searchInput.placeholder = 'Direccion (modo manual - sin mapa)';
+    const helper = document.createElement('small');
+    helper.style.cssText = 'display:block;color:#64748b;font-size:.7rem;margin-top:.25rem;';
+    helper.textContent = 'Google Maps no esta configurado. Ingresa la direccion y opcionalmente coordenadas manuales.';
+    searchInput.parentNode.appendChild(helper);
+    const fireFromInputs = () => {
+      picker.value = {
+        lat: parseFloat(latEl.value) || null,
+        lng: parseFloat(lngEl.value) || null,
+        address: searchInput.value.trim(),
+        formatted_address: searchInput.value.trim(),
+        place_id: null,
+        province: null,
+        country: 'DO'
+      };
+      picker.fire();
+    };
+    searchInput.addEventListener('input', fireFromInputs);
+    latEl.addEventListener('input', fireFromInputs);
+    lngEl.addEventListener('input', fireFromInputs);
+    return picker;
+  }
+
+  // Modo Google Maps activo
+  const gmaps = window.google.maps;
+  const center = (initial.lat && initial.lng)
+    ? { lat: initial.lat, lng: initial.lng }
+    : { lat: 18.4861, lng: -69.9312 }; // Santo Domingo default
+
+  picker.map = new gmaps.Map(mapEl, {
+    center,
+    zoom: (initial.lat && initial.lng) ? 16 : 11,
+    mapTypeControl: false,
+    streetViewControl: false,
+    fullscreenControl: true,
+    gestureHandling: 'cooperative'
+  });
+
+  picker.marker = new gmaps.Marker({
+    map: picker.map,
+    position: center,
+    draggable: true,
+    title: 'Arrastra para ajustar la ubicacion exacta'
+  });
+
+  // Helper: extraer province/country desde un PlaceResult o ReverseGeocode result
+  const extractAddressComponents = (place) => {
+    let province = null, country = 'DO';
+    if (place && place.address_components) {
+      for (const c of place.address_components) {
+        if (c.types.includes('administrative_area_level_1')) province = c.long_name;
+        if (c.types.includes('country')) country = c.short_name;
+      }
+    }
+    return { province, country };
+  };
+
+  // Cuando el marker se arrastra, actualizar lat/lng + reverse geocode
+  picker.marker.addListener('dragend', () => {
+    const pos = picker.marker.getPosition();
+    const lat = pos.lat();
+    const lng = pos.lng();
+    latEl.value = lat.toFixed(7);
+    lngEl.value = lng.toFixed(7);
+    const geocoder = new gmaps.Geocoder();
+    geocoder.geocode({ location: { lat, lng } }, (results, status) => {
+      if (status === 'OK' && results[0]) {
+        const r = results[0];
+        const { province, country } = extractAddressComponents(r);
+        picker.value = {
+          lat, lng,
+          place_id: r.place_id,
+          formatted_address: r.formatted_address,
+          address: r.formatted_address,
+          province, country
+        };
+        searchInput.value = r.formatted_address;
+      } else {
+        picker.value = {
+          lat, lng,
+          place_id: null,
+          formatted_address: searchInput.value,
+          address: searchInput.value,
+          province: null,
+          country: 'DO'
+        };
+      }
+      picker.fire();
+    });
+  });
+
+  // Click en mapa = mover marker ahi
+  picker.map.addListener('click', (e) => {
+    picker.marker.setPosition(e.latLng);
+    gmaps.event.trigger(picker.marker, 'dragend');
+  });
+
+  // Places Autocomplete
+  picker.autocomplete = new gmaps.places.Autocomplete(searchInput, {
+    componentRestrictions: { country: 'do' },
+    fields: ['place_id', 'geometry', 'formatted_address', 'address_components'],
+    types: ['geocode', 'establishment']
+  });
+  picker.autocomplete.bindTo('bounds', picker.map);
+  picker.autocomplete.addListener('place_changed', () => {
+    const place = picker.autocomplete.getPlace();
+    if (!place || !place.geometry || !place.geometry.location) return;
+    const lat = place.geometry.location.lat();
+    const lng = place.geometry.location.lng();
+    picker.map.setCenter({ lat, lng });
+    picker.map.setZoom(16);
+    picker.marker.setPosition({ lat, lng });
+    latEl.value = lat.toFixed(7);
+    lngEl.value = lng.toFixed(7);
+    const { province, country } = extractAddressComponents(place);
+    picker.value = {
+      lat, lng,
+      place_id: place.place_id,
+      formatted_address: place.formatted_address,
+      address: place.formatted_address,
+      province, country
+    };
+    picker.fire();
+  });
+
+  // Si habia ubicacion inicial, actualizar value para que parent la tenga
+  if (initial.lat && initial.lng) {
+    picker.value = initial;
+  }
+
+  return picker;
+}
+
 function openCitizenModal(item, viewOnly) {
   const v = item || {};
   const isEdit = !!(item && item.id);
@@ -2907,13 +3168,9 @@ function openMobModal(item) {
       '<div class="form-group"><label>Duracion estimada (horas)</label><input class="form-control" type="number" step="0.5" id="mob-duration" value="' + (v.estimated_duration_hours||'') + '"></div>' +
     '</div>' +
     '<div class="form-group">' +
-      '<label>Direccion completa <span style="color:var(--danger)">*</span></label>' +
-      '<input class="form-control" id="mob-address" value="' + esc(existingAddress) + '" placeholder="Av. principal #123, sector...">' +
-      '<small style="font-size:.7rem;color:var(--gray-500);">En la proxima fase esto se convertira en un selector de Google Maps con autocomplete y marker arrastrable.</small>' +
-    '</div>' +
-    '<div class="form-row">' +
-      '<div class="form-group"><label>Latitud</label><input class="form-control" type="number" step="any" id="mob-lat" value="' + existingLat + '" placeholder="18.4861"></div>' +
-      '<div class="form-group"><label>Longitud</label><input class="form-control" type="number" step="any" id="mob-lng" value="' + existingLng + '" placeholder="-69.9312"></div>' +
+      '<label>Ubicacion <span style="color:var(--danger)">*</span></label>' +
+      '<div id="mob-location-picker"></div>' +
+      '<small style="font-size:.7rem;color:var(--gray-500);">Busca la direccion o arrastra el marker en el mapa para fijar la ubicacion exacta.</small>' +
     '</div>' +
     '<div class="form-row">' +
       '<div class="form-group"><label>Provincia</label><select class="form-control" id="mob-prov">' + provinceOptions(v.province) + '</select></div>' +
@@ -2924,29 +3181,47 @@ function openMobModal(item) {
       '<div class="form-group"><label>Presupuesto estimado (RD$)</label><input class="form-control" type="number" id="mob-budget" value="' + (v.needed_budget||'') + '"></div>' +
     '</div>';
 
+  // Estado del picker - se rellena cuando el usuario interactua
+  const pickerState = {
+    value: existingLocation && (existingLocation.lat || existingLocation.lng) ? {
+      lat: existingLocation.lat,
+      lng: existingLocation.lng,
+      formatted_address: existingLocation.formatted_address || existingAddress,
+      address: existingLocation.formatted_address || existingAddress,
+      place_id: existingLocation.place_id || null,
+      province: v.province || null,
+      country: 'DO'
+    } : null
+  };
+
   showModal(isEdit ? 'Editar Movilizacion' : 'Nueva Movilizacion', html, async () => {
     const title = document.getElementById('mob-title').value.trim();
     const cause_category = document.getElementById('mob-cause').value;
     const mobilization_date = document.getElementById('mob-date').value; // YYYY-MM-DD
     const time_input = document.getElementById('mob-time').value; // HH:MM
     const duration_input = document.getElementById('mob-duration').value;
-    const address = document.getElementById('mob-address').value.trim();
-    const latStr = document.getElementById('mob-lat').value;
-    const lngStr = document.getElementById('mob-lng').value;
 
     if (!title) { showToast('El titulo es obligatorio','warning'); return; }
     if (!cause_category) { showToast('La categoria es obligatoria','warning'); return; }
     if (!mobilization_date) { showToast('La fecha es obligatoria','warning'); return; }
-    if (!address) { showToast('La direccion es obligatoria','warning'); return; }
 
-    // location JSON con placeholder si no hay lat/lng (Fase 5 habilita Google Maps picker)
-    const lat = latStr ? parseFloat(latStr) : 0;
-    const lng = lngStr ? parseFloat(lngStr) : 0;
+    if (!pickerState.value || !pickerState.value.formatted_address) {
+      showToast('Debes seleccionar una ubicacion en el mapa','warning');
+      return;
+    }
+    if (!pickerState.value.lat || !pickerState.value.lng) {
+      showToast('La ubicacion debe tener coordenadas (lat/lng). Busca o arrastra el marker.','warning');
+      return;
+    }
+
     const location = {
-      lat: lat,
-      lng: lng,
-      formatted_address: address,
-      source: (lat !== 0 || lng !== 0) ? 'manual_coords' : 'address_only'
+      lat: pickerState.value.lat,
+      lng: pickerState.value.lng,
+      formatted_address: pickerState.value.formatted_address,
+      place_id: pickerState.value.place_id || null,
+      province: pickerState.value.province || null,
+      country: pickerState.value.country || 'DO',
+      source: pickerState.value.place_id ? 'google_maps' : 'manual_coords'
     };
 
     const body = {
@@ -2957,8 +3232,8 @@ function openMobModal(item) {
       start_time: time_input ? (time_input.length === 5 ? time_input + ':00' : time_input) : null,
       estimated_duration_hours: duration_input ? parseFloat(duration_input) : null,
       location: location,
-      full_address: address,
-      province: document.getElementById('mob-prov').value || null,
+      full_address: pickerState.value.formatted_address,
+      province: pickerState.value.province || document.getElementById('mob-prov').value || null,
       geofence_radius_meters: parseInt(document.getElementById('mob-geofence').value) || 500,
       attendance_goal: parseInt(document.getElementById('mob-goal').value) || null,
       needed_budget: parseFloat(document.getElementById('mob-budget').value) || null,
@@ -2970,6 +3245,19 @@ function openMobModal(item) {
       showToast('Movilizacion guardada','success'); closeModal(); loadMobs();
     } catch(e) { apiErrorHandler(e, 'No se pudo guardar la movilizacion'); }
   });
+
+  // Montar el picker DESPUES de que el modal esta en el DOM
+  setTimeout(() => {
+    mountLocationPicker('mob-location-picker', {
+      lat: existingLocation.lat || null,
+      lng: existingLocation.lng || null,
+      address: existingAddress,
+      formatted_address: existingLocation.formatted_address || existingAddress,
+      place_id: existingLocation.place_id || null,
+      province: v.province || null,
+      onChange: (val) => { pickerState.value = val; }
+    });
+  }, 50);
 }
 
 async function approveMob(item) {

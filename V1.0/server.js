@@ -37,6 +37,7 @@ const dashboardRoutes = require('./routes/dashboard');
 const uploadRoutes = require('./routes/upload');
 const memberRoutes = require('./routes/members');
 const padronRoutes = require('./routes/padron');
+const configRoutes = require('./routes/config');
 
 const app = express();
 const server = http.createServer(app);
@@ -102,6 +103,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/members', memberRoutes);
 app.use('/api/padron', padronRoutes);
+app.use('/api/config', configRoutes);
 
 // ============================================================
 // Public Landing Page Route (no auth) - sirve los 3 modos:
