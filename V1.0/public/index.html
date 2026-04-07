@@ -4226,21 +4226,117 @@ function renderChatbot(el) {
   el.innerHTML =
     '<div class="toolbar"><span class="toolbar-title">Chatbot</span></div>' +
     '<div class="tabs" id="chatbot-tabs">' +
-      '<button class="tab-btn active" onclick="switchChatbotTab(this,\'conversations\')">Conversaciones</button>' +
+      '<button class="tab-btn active" onclick="switchChatbotTab(this,\'assistant\')">Asistente AI</button>' +
+      '<button class="tab-btn" onclick="switchChatbotTab(this,\'conversations\')">Conversaciones</button>' +
       '<button class="tab-btn" onclick="switchChatbotTab(this,\'knowledge\')">Base de Conocimiento</button>' +
       '<button class="tab-btn" onclick="switchChatbotTab(this,\'escalations\')">Escalaciones</button>' +
     '</div>' +
     '<div id="chatbot-content"></div>';
-  loadChatConversations();
+  renderAdminAssistant();
 }
 
 window.switchChatbotTab = function(btn, tab) {
   btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
-  if (tab === 'conversations') loadChatConversations();
+  if (tab === 'assistant') renderAdminAssistant();
+  else if (tab === 'conversations') loadChatConversations();
   else if (tab === 'knowledge') loadKnowledgeBase();
   else loadEscalations();
 };
+
+let adminChatConversationId = null;
+function renderAdminAssistant() {
+  const c = document.getElementById('chatbot-content');
+  if (!c) return;
+  const isAdmin = state.user && (state.user.role === 'SUPERADMIN' || state.user.role === 'ADMIN' || state.user.role === 'admin');
+  const modeBadge = isAdmin
+    ? '<span style="background:#dcfce7;color:#166534;padding:.2rem .55rem;border-radius:99px;font-size:.65rem;font-weight:700;">MODO ADMIN: codigo + datos</span>'
+    : '<span style="background:#dbeafe;color:#1e40af;padding:.2rem .55rem;border-radius:99px;font-size:.65rem;font-weight:700;">MODO DATOS</span>';
+
+  const suggestions = isAdmin
+    ? [
+        '¿Como funciona el endpoint de biometrico?',
+        'Cuantos ciudadanos hay registrados por provincia',
+        'Top 5 partners con mas registros',
+        'Muestrame el codigo de la validacion de cedula',
+        'Cuantos ciudadanos se registraron esta semana',
+        'Como se almacenan las redes sociales del citizen'
+      ]
+    : [
+        'Cuantos ciudadanos hay en total',
+        'Top 5 provincias con mas registros',
+        'Cuantas encuestas activas hay'
+      ];
+
+  c.innerHTML =
+    '<style>' +
+      '.aa-wrap{display:flex;flex-direction:column;height:calc(100vh - 220px);background:#fff;border-radius:8px;border:1px solid #e2e8f0;}' +
+      '.aa-header{padding:.85rem 1rem;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;}' +
+      '.aa-msgs{flex:1;overflow-y:auto;padding:1rem;background:#f8fafc;}' +
+      '.aa-msg{margin-bottom:1rem;display:flex;gap:.6rem;}' +
+      '.aa-msg.user{flex-direction:row-reverse;}' +
+      '.aa-bubble{max-width:75%;padding:.7rem 1rem;border-radius:12px;font-size:.85rem;line-height:1.55;white-space:pre-wrap;}' +
+      '.aa-msg.user .aa-bubble{background:#3b82f6;color:#fff;}' +
+      '.aa-msg.bot .aa-bubble{background:#fff;border:1px solid #e2e8f0;color:#0f172a;}' +
+      '.aa-tool{font-size:.7rem;color:#64748b;background:#f1f5f9;padding:.3rem .6rem;border-radius:6px;margin-top:.4rem;font-family:monospace;}' +
+      '.aa-input{padding:.85rem;border-top:1px solid #e2e8f0;display:flex;gap:.5rem;}' +
+      '.aa-input input{flex:1;padding:.7rem .9rem;border:1px solid #cbd5e1;border-radius:6px;font-size:.85rem;}' +
+      '.aa-suggestions{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.75rem;}' +
+      '.aa-chip{background:#fff;border:1px solid #cbd5e1;border-radius:99px;padding:.35rem .8rem;font-size:.7rem;color:#475569;cursor:pointer;}' +
+      '.aa-chip:hover{background:#3b82f6;color:#fff;border-color:#3b82f6;}' +
+    '</style>' +
+    '<div class="aa-wrap">' +
+      '<div class="aa-header"><div><strong style="font-size:.9rem;">Asistente AI</strong> ' + modeBadge + '</div><button class="btn btn-sm btn-outline" onclick="adminChatReset()"><i class="fas fa-rotate-right"></i> Nueva conversacion</button></div>' +
+      '<div class="aa-msgs" id="aa-msgs">' +
+        '<div class="aa-msg bot"><div class="aa-bubble">Hola. Soy el asistente de Algo Diferente. Pregunta lo que necesites sobre los datos' + (isAdmin ? ' o el codigo' : '') + '.</div></div>' +
+        '<div class="aa-suggestions">' + suggestions.map(s => '<span class="aa-chip" onclick="adminChatSend(this.textContent)">' + esc(s) + '</span>').join('') + '</div>' +
+      '</div>' +
+      '<div class="aa-input">' +
+        '<input id="aa-input" type="text" placeholder="Escribe tu pregunta..." onkeydown="if(event.key===\'Enter\')adminChatSend()">' +
+        '<button class="btn btn-primary" onclick="adminChatSend()"><i class="fas fa-paper-plane"></i></button>' +
+      '</div>' +
+    '</div>';
+}
+
+function adminChatReset() {
+  adminChatConversationId = null;
+  renderAdminAssistant();
+}
+
+async function adminChatSend(predefined) {
+  const input = document.getElementById('aa-input');
+  const text = (predefined || (input && input.value) || '').trim();
+  if (!text) return;
+  if (input) input.value = '';
+  const msgs = document.getElementById('aa-msgs');
+  // Limpiar suggestions despues del primer mensaje
+  const sug = msgs.querySelector('.aa-suggestions');
+  if (sug) sug.remove();
+  msgs.insertAdjacentHTML('beforeend', '<div class="aa-msg user"><div class="aa-bubble">' + esc(text) + '</div></div>');
+  const loadingId = 'aa-loading-' + Date.now();
+  msgs.insertAdjacentHTML('beforeend', '<div class="aa-msg bot" id="' + loadingId + '"><div class="aa-bubble"><i class="fas fa-spinner fa-spin"></i> Pensando...</div></div>');
+  msgs.scrollTop = msgs.scrollHeight;
+  try {
+    const res = await api('/chatbot/admin-message', {
+      method: 'POST',
+      body: JSON.stringify({ message: text, conversation_id: adminChatConversationId })
+    });
+    adminChatConversationId = res.conversation_id;
+    document.getElementById(loadingId).remove();
+    let toolsHtml = '';
+    if (res.tools_used && res.tools_used.length) {
+      toolsHtml = res.tools_used.map(t => {
+        const inputStr = JSON.stringify(t.input || {}).slice(0, 200);
+        return '<div class="aa-tool"><i class="fas fa-wrench"></i> ' + esc(t.name) + '(' + esc(inputStr) + ')</div>';
+      }).join('');
+    }
+    msgs.insertAdjacentHTML('beforeend', '<div class="aa-msg bot"><div><div class="aa-bubble">' + esc(res.response || '(sin respuesta)') + '</div>' + toolsHtml + '</div></div>');
+  } catch (e) {
+    document.getElementById(loadingId).remove();
+    msgs.insertAdjacentHTML('beforeend', '<div class="aa-msg bot"><div class="aa-bubble" style="color:#ef4444;">Error: ' + esc(e.message || 'No se pudo procesar') + '</div></div>');
+  }
+  msgs.scrollTop = msgs.scrollHeight;
+}
 
 async function loadChatConversations() {
   try { const res = await api('/chatbot/conversations'); chatConversations = res.data || []; }

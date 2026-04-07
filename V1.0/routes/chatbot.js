@@ -1,11 +1,81 @@
 const express = require('express');
 const router = express.Router();
 const { Op } = require('sequelize');
-const { ChatConversation, ChatMessage, ChatEscalation, ChatKnowledgeBase, ChatResponseAnalytics, Citizen } = require('../models');
+const db = require('../models');
+const { ChatConversation, ChatMessage, ChatEscalation, ChatKnowledgeBase, ChatResponseAnalytics, Citizen } = db;
 const { authenticate } = require('../middleware/auth');
 const claudeService = require('../services/claude');
 const helpers = require('../utils/helpers');
 const socketService = require('../services/socket');
+
+/**
+ * POST /admin-message - Chatbot v2 con Tool Use (Phase 6)
+ * Requiere auth. Si user.role es SUPERADMIN/ADMIN, habilita read_code_files.
+ * Para todos los usuarios, habilita query_database (SELECT-only).
+ */
+router.post('/admin-message', authenticate, async (req, res) => {
+  try {
+    const { conversation_id, message } = req.body || {};
+    if (!message) return res.status(400).json({ error: 'message requerido' });
+
+    let conversation = null;
+    if (conversation_id) {
+      conversation = await ChatConversation.findByPk(conversation_id);
+    }
+    if (!conversation) {
+      conversation = await ChatConversation.create({
+        platform: 'web_admin',
+        status: 'active',
+        message_count: 0
+      });
+    }
+
+    // Cargar historial reciente (max 20 ultimos)
+    const history = await ChatMessage.findAll({
+      where: { conversation_id: conversation.id },
+      order: [['createdAt', 'ASC']],
+      limit: 20
+    });
+    const conversationHistory = history.map(m => ({
+      role: m.sender === 'user' ? 'user' : 'assistant',
+      content: m.message_text
+    }));
+    conversationHistory.push({ role: 'user', content: message });
+
+    // Persistir mensaje del usuario
+    await ChatMessage.create({
+      conversation_id: conversation.id,
+      sender: 'user',
+      message_text: message
+    });
+
+    // Llamar al chatbot v2
+    const result = await claudeService.chatbotResponseV2(conversationHistory, req.user, db);
+
+    // Persistir respuesta
+    await ChatMessage.create({
+      conversation_id: conversation.id,
+      sender: 'bot',
+      message_text: result.response,
+      metadata: { tools_used: result.tools_used }
+    });
+
+    await conversation.update({
+      message_count: (conversation.message_count || 0) + 2,
+      last_message_at: new Date()
+    });
+
+    res.json({
+      conversation_id: conversation.id,
+      response: result.response,
+      tools_used: result.tools_used,
+      mode: (req.user.role === 'SUPERADMIN' || req.user.role === 'ADMIN') ? 'admin_full' : 'data_only'
+    });
+  } catch (err) {
+    console.error('[chatbot admin-message] error:', err);
+    res.status(500).json({ error: err.message || 'Error procesando mensaje' });
+  }
+});
 
 // POST /message - Enviar mensaje al chatbot
 router.post('/message', async (req, res) => {
