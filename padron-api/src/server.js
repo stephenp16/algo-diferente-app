@@ -91,11 +91,32 @@ async function start() {
   try {
     await sequelize.authenticate();
     logger.info('PostgreSQL conectado');
+
+    // Crea solo las tablas de infraestructura (api_consumers + query_audit_logs).
+    // Las tablas del padron electoral (padron_citizens, padron_provinces,
+    // padron_municipalities, padron_colleges) son populadas por ETL y NO se
+    // tocan aqui para evitar alterar los 8.1M de registros importados.
+    const { ApiConsumer, QueryAuditLog } = require('./models');
+    await ApiConsumer.sync();
+    await QueryAuditLog.sync();
+    logger.info('Tablas de infraestructura sincronizadas (api_consumers, query_audit_logs)');
+
+    // Si no hay consumers, dejar un warning claro en logs.
+    const consumerCount = await ApiConsumer.count();
+    if (consumerCount === 0) {
+      logger.warn(
+        'NO hay consumers registrados en api_consumers. Ejecuta el script create-consumer via Railway shell: ' +
+        'node src/scripts/create-consumer.js --name "algo-diferente-backend" --email "ops@example.com"'
+      );
+    } else {
+      logger.info(`api_consumers activos: ${consumerCount}`);
+    }
+
     app.listen(PORT, () => {
       logger.info(`padron-api escuchando en :${PORT}`);
     });
   } catch (err) {
-    logger.error('No se pudo iniciar padron-api', { err: err.message });
+    logger.error('No se pudo iniciar padron-api', { err: err.message, stack: err.stack });
     process.exit(1);
   }
 }
