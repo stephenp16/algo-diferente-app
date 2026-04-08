@@ -101,13 +101,59 @@ async function start() {
     await QueryAuditLog.sync();
     logger.info('Tablas de infraestructura sincronizadas (api_consumers, query_audit_logs)');
 
-    // Si no hay consumers, dejar un warning claro en logs.
+    // --- AUTOSEED ---
+    // Si PADRON_AUTOSEED_ID esta definido y no existe un consumer con ese id,
+    // crea uno automaticamente y loggea sus credenciales UNA VEZ (solo en primer
+    // arranque). Evita tener que correr el script create-consumer.js via shell.
+    // El ID fijo garantiza que el api_secret derivado es deterministico.
+    const autoseedId = process.env.PADRON_AUTOSEED_ID;
+    if (autoseedId) {
+      try {
+        const existing = await ApiConsumer.findOne({ where: { id: autoseedId } });
+        if (!existing) {
+          const crypto = require('crypto');
+          const bcrypt = require('bcryptjs');
+          const { deriveConsumerSecret } = require('./utils/secretDerive');
+
+          const apiKey = 'pk_' + crypto.randomBytes(24).toString('hex');
+          const apiKeyPrefix = apiKey.slice(0, 16);
+          const apiKeyHash = await bcrypt.hash(apiKey, 10);
+          const apiSecret = deriveConsumerSecret(autoseedId);
+          const apiSecretHash = await bcrypt.hash(apiSecret, 10);
+
+          await ApiConsumer.create({
+            id: autoseedId,
+            name: process.env.PADRON_AUTOSEED_NAME || 'algo-diferente-backend-autoseed',
+            api_key_prefix: apiKeyPrefix,
+            api_key_hash: apiKeyHash,
+            api_secret_hash: apiSecretHash,
+            rate_limit_per_min: parseInt(process.env.PADRON_AUTOSEED_RATE || '300', 10),
+            contact_email: process.env.PADRON_AUTOSEED_EMAIL || null,
+            notes: 'Auto-seeded via PADRON_AUTOSEED_ID env var on startup',
+            is_active: true,
+          });
+
+          logger.warn('================================================================');
+          logger.warn('AUTOSEED CONSUMER CREADO - guarda estas credenciales AHORA MISMO');
+          logger.warn('================================================================');
+          logger.warn(`CONSUMER_ID=${autoseedId}`);
+          logger.warn(`PADRON_API_KEY=${apiKey}`);
+          logger.warn(`PADRON_API_SECRET=${apiSecret}`);
+          logger.warn('================================================================');
+          logger.warn('Estas lineas solo se imprimen UNA VEZ. Copialas a las env vars del');
+          logger.warn('backend consumer (PADRON_API_KEY + PADRON_API_SECRET) y reinicia.');
+          logger.warn('================================================================');
+        } else {
+          logger.info(`Autoseed consumer ya existe: ${existing.name} (${autoseedId})`);
+        }
+      } catch (seedErr) {
+        logger.error('Autoseed fallo', { err: seedErr.message });
+      }
+    }
+
     const consumerCount = await ApiConsumer.count();
     if (consumerCount === 0) {
-      logger.warn(
-        'NO hay consumers registrados en api_consumers. Ejecuta el script create-consumer via Railway shell: ' +
-        'node src/scripts/create-consumer.js --name "algo-diferente-backend" --email "ops@example.com"'
-      );
+      logger.warn('NO hay consumers registrados. Setea PADRON_AUTOSEED_ID=<uuid> en env vars y reinicia.');
     } else {
       logger.info(`api_consumers activos: ${consumerCount}`);
     }
