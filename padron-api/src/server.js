@@ -92,14 +92,26 @@ async function start() {
     await sequelize.authenticate();
     logger.info('PostgreSQL conectado');
 
-    // Crea solo las tablas de infraestructura (api_consumers + query_audit_logs).
-    // Las tablas del padron electoral (padron_citizens, padron_provinces,
-    // padron_municipalities, padron_colleges) son populadas por ETL y NO se
-    // tocan aqui para evitar alterar los 8.1M de registros importados.
-    const { ApiConsumer, QueryAuditLog } = require('./models');
+    // Crea TODAS las tablas si no existen (sync sin force, idempotente).
+    // Las tablas del padron electoral (padron_citizens, etc) se crean vacias si
+    // no existen. Si ya tienen datos del ETL, sync() no las toca. Si estan vacias,
+    // los endpoints respondran arrays vacios en lugar de 500.
+    const { ApiConsumer, QueryAuditLog, PadronProvince, PadronMunicipality, PadronCollege, PadronCitizen } = require('./models');
     await ApiConsumer.sync();
     await QueryAuditLog.sync();
-    logger.info('Tablas de infraestructura sincronizadas (api_consumers, query_audit_logs)');
+    await PadronProvince.sync();
+    await PadronMunicipality.sync();
+    await PadronCollege.sync();
+    await PadronCitizen.sync();
+    logger.info('Todas las tablas sincronizadas (infraestructura + padron)');
+
+    const provincesCount = await PadronProvince.count();
+    const citizensCount = await PadronCitizen.count();
+    if (provincesCount === 0 || citizensCount === 0) {
+      logger.warn(`PADRON DATA VACIO: provincias=${provincesCount}, ciudadanos=${citizensCount}. Correr ETL para cargar dump.`);
+    } else {
+      logger.info(`Padron data: ${provincesCount} provincias, ${citizensCount} ciudadanos`);
+    }
 
     // --- AUTOSEED ---
     // Si PADRON_AUTOSEED_ID esta definido y no existe un consumer con ese id,
