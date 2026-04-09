@@ -68,6 +68,27 @@ router.get('/stats', async (req, res) => {
       raw: true
     });
 
+    // Completitud de ciudadanos
+    const [citizensComplete, citizensPending] = await Promise.all([
+      Citizen.count({ where: { completion_status: 'COMPLETE' } }),
+      Citizen.count({ where: { completion_status: 'PENDING' } })
+    ]);
+
+    // Registros ultimos 30 dias (real, no random)
+    const last30Start = new Date();
+    last30Start.setDate(last30Start.getDate() - 29);
+    last30Start.setHours(0, 0, 0, 0);
+    const registrationsLast30 = await Citizen.findAll({
+      attributes: [
+        [sequelize.fn('DATE', sequelize.col('created_at')), 'day'],
+        [sequelize.fn('COUNT', sequelize.col('id')), 'count']
+      ],
+      where: { created_at: { [Op.gte]: last30Start } },
+      group: [sequelize.fn('DATE', sequelize.col('created_at'))],
+      order: [[sequelize.literal('day'), 'ASC']],
+      raw: true
+    });
+
     // Recent activity (last 10 audit logs)
     const recentActivity = await AuditLog.findAll({
       include: [{
@@ -95,8 +116,14 @@ router.get('/stats', async (req, res) => {
           reports: newReportsToday,
           surveys: newSurveysToday
         },
+        completeness: {
+          complete: citizensComplete,
+          pending: citizensPending,
+          complete_pct: totalCitizens > 0 ? Math.round((citizensComplete / totalCitizens) * 100) : 0
+        },
         reportsByStatus,
         citizensByProvince,
+        registrationsLast30,
         recentActivity
       }
     });

@@ -805,63 +805,105 @@ function incrementNotif() {
 /* ===================== DASHBOARD ===================== */
 function renderDashboard(el) {
   el.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">' +
+      '<h3 style="margin:0;font-size:1.1rem;font-weight:600;">Dashboard</h3>' +
+      '<button class="btn btn-outline btn-sm" onclick="loadDashboardData()"><i class="fas fa-rotate-right"></i> Actualizar</button>' +
+    '</div>' +
     '<div class="kpi-grid">' +
       '<div class="kpi-card"><div class="kpi-icon blue"><i class="fas fa-users"></i></div><div class="kpi-info"><h4 id="kpi-citizens">0</h4><p>Total Ciudadanos</p></div></div>' +
-      '<div class="kpi-card"><div class="kpi-icon yellow"><i class="fas fa-flag"></i></div><div class="kpi-info"><h4 id="kpi-reports">0</h4><p>Reportes Activos</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon green"><i class="fas fa-check-circle"></i></div><div class="kpi-info"><h4 id="kpi-complete">0</h4><p>Completos 100%</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon yellow"><i class="fas fa-hourglass-half"></i></div><div class="kpi-info"><h4 id="kpi-pending">0</h4><p>Pendientes</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon red"><i class="fas fa-percentage"></i></div><div class="kpi-info"><h4 id="kpi-complete-pct">0%</h4><p>Tasa Completitud</p></div></div>' +
+    '</div>' +
+    '<div class="kpi-grid" style="margin-top:1rem;">' +
+      '<div class="kpi-card"><div class="kpi-icon blue"><i class="fas fa-user-plus"></i></div><div class="kpi-info"><h4 id="kpi-today">0</h4><p>Nuevos Hoy</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon yellow"><i class="fas fa-flag"></i></div><div class="kpi-info"><h4 id="kpi-reports">0</h4><p>Reportes</p></div></div>' +
       '<div class="kpi-card"><div class="kpi-icon green"><i class="fas fa-poll"></i></div><div class="kpi-info"><h4 id="kpi-surveys">0</h4><p>Encuestas</p></div></div>' +
       '<div class="kpi-card"><div class="kpi-icon red"><i class="fas fa-people-group"></i></div><div class="kpi-info"><h4 id="kpi-mobs">0</h4><p>Movilizaciones</p></div></div>' +
     '</div>' +
-    '<div class="chart-grid">' +
+    '<div class="chart-grid" style="margin-top:1rem;">' +
       '<div class="chart-card"><h4>Registros Ultimos 30 Dias</h4><canvas id="chart-reg"></canvas></div>' +
-      '<div class="chart-card"><h4>Reportes por Estado</h4><canvas id="chart-status"></canvas></div>' +
+      '<div class="chart-card"><h4>Ciudadanos: Completos vs Pendientes</h4><canvas id="chart-status"></canvas></div>' +
     '</div>' +
     '<div class="chart-grid">' +
       '<div class="chart-card"><h4>Ciudadanos por Provincia (Top 10)</h4><canvas id="chart-prov"></canvas></div>' +
       '<div class="card"><h4 style="font-size:.85rem;font-weight:600;margin-bottom:.75rem;">Acciones Rapidas</h4><div class="quick-grid">' +
+        '<div class="quick-btn" onclick="citizenCompletion=\'PENDING\';navigate(\'#/citizens\')"><i class="fas fa-hourglass-half"></i><span>Ver Pendientes</span></div>' +
         '<div class="quick-btn" onclick="navigate(\'#/citizens\')"><i class="fas fa-user-plus"></i><span>Nuevo Ciudadano</span></div>' +
         '<div class="quick-btn" onclick="navigate(\'#/surveys\')"><i class="fas fa-poll"></i><span>Nueva Encuesta</span></div>' +
-        '<div class="quick-btn" onclick="navigate(\'#/reports\')"><i class="fas fa-flag"></i><span>Nuevo Reporte</span></div>' +
         '<div class="quick-btn" onclick="navigate(\'#/mobilizations\')"><i class="fas fa-people-group"></i><span>Nueva Movilizacion</span></div>' +
       '</div></div>' +
-    '</div>' +
-    '<div class="card" style="margin-top:1rem;"><div class="card-header"><h3>Actividad Reciente</h3></div><div id="recent-table"></div></div>';
+    '</div>';
 
   loadDashboardData();
 }
 
 async function loadDashboardData() {
+  // Destroy old charts so they don't accumulate on refresh
+  ['reg', 'status', 'prov'].forEach(k => {
+    if (state.charts[k]) { try { state.charts[k].destroy(); } catch(_){} state.charts[k] = null; }
+  });
+
+  let s = {};
   try {
-    const data = await api('/dashboard/stats');
-    const s = data.data || data;
-    document.getElementById('kpi-citizens').textContent = formatNumber(s.totalCitizens || s.citizens || 0);
-    document.getElementById('kpi-reports').textContent = formatNumber(s.activeReports || s.reports || 0);
-    document.getElementById('kpi-surveys').textContent = formatNumber(s.totalSurveys || s.surveys || 0);
-    document.getElementById('kpi-mobs').textContent = formatNumber(s.totalMobilizations || s.mobilizations || 0);
-  } catch(e) {
-    document.getElementById('kpi-citizens').textContent = formatNumber(12458);
-    document.getElementById('kpi-reports').textContent = formatNumber(342);
-    document.getElementById('kpi-surveys').textContent = formatNumber(28);
-    document.getElementById('kpi-mobs').textContent = formatNumber(15);
+    const resp = await api('/dashboard/stats');
+    s = resp.data || resp;
+  } catch (e) {
+    console.warn('Error cargando dashboard stats:', e.message);
   }
 
-  // Charts with demo data
-  const last30 = Array.from({length:30}, (_,i) => { const d = new Date(); d.setDate(d.getDate()-29+i); return d.toLocaleDateString('es-DO',{day:'2-digit',month:'short'}); });
-  const regData = Array.from({length:30}, () => Math.floor(Math.random()*80)+20);
+  const totals = s.totals || {};
+  const completeness = s.completeness || {};
+  const newToday = s.newToday || {};
+
+  document.getElementById('kpi-citizens').textContent = formatNumber(totals.citizens || 0);
+  document.getElementById('kpi-complete').textContent = formatNumber(completeness.complete || 0);
+  document.getElementById('kpi-pending').textContent = formatNumber(completeness.pending || 0);
+  document.getElementById('kpi-complete-pct').textContent = (completeness.complete_pct || 0) + '%';
+  document.getElementById('kpi-today').textContent = formatNumber(newToday.citizens || 0);
+  document.getElementById('kpi-reports').textContent = formatNumber(totals.reports || 0);
+  document.getElementById('kpi-surveys').textContent = formatNumber(totals.surveys || 0);
+  document.getElementById('kpi-mobs').textContent = formatNumber(totals.mobilizations || 0);
+
+  // ---------- Chart: Registros ultimos 30 dias (datos reales) ----------
+  const last30Labels = [];
+  const last30Map = {};
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    last30Labels.push(d.toLocaleDateString('es-DO', { day: '2-digit', month: 'short' }));
+    last30Map[key] = 0;
+  }
+  (s.registrationsLast30 || []).forEach(r => {
+    const key = (r.day instanceof Date ? r.day.toISOString().slice(0, 10) : String(r.day).slice(0, 10));
+    if (key in last30Map) last30Map[key] = parseInt(r.count, 10) || 0;
+  });
+  const regData = Object.values(last30Map);
   state.charts.reg = new Chart(document.getElementById('chart-reg'), {
-    type:'line', data:{ labels:last30, datasets:[{label:'Registros', data:regData, borderColor:'#3b82f6', backgroundColor:'rgba(59,130,246,.1)', fill:true, tension:.4}] },
-    options:{ responsive:true, plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true}} }
+    type: 'line',
+    data: { labels: last30Labels, datasets: [{ label: 'Registros', data: regData, borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,.1)', fill: true, tension: .4 }] },
+    options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
   });
 
+  // ---------- Chart: Completos vs Pendientes (datos reales) ----------
   state.charts.status = new Chart(document.getElementById('chart-status'), {
-    type:'doughnut', data:{ labels:['Abierto','En Proceso','Cerrado','Rechazado'], datasets:[{data:[120,85,95,42], backgroundColor:['#f59e0b','#3b82f6','#10b981','#ef4444']}] },
-    options:{ responsive:true, plugins:{legend:{position:'bottom'}} }
+    type: 'doughnut',
+    data: {
+      labels: ['Completos (100%)', 'Pendientes'],
+      datasets: [{ data: [completeness.complete || 0, completeness.pending || 0], backgroundColor: ['#10b981', '#f59e0b'] }]
+    },
+    options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
   });
 
-  const provLabels = ['Santo Domingo','Santiago','Distrito Nacional','La Vega','San Cristobal','Puerto Plata','La Romana','Duarte','San Pedro','Espaillat'];
-  const provData = [3200,1800,1650,980,870,760,650,580,520,480];
+  // ---------- Chart: Ciudadanos por Provincia (datos reales) ----------
+  const provs = s.citizensByProvince || [];
+  const provLabels = provs.map(p => p.province || 'Sin provincia');
+  const provData = provs.map(p => parseInt(p.count, 10) || 0);
   state.charts.prov = new Chart(document.getElementById('chart-prov'), {
-    type:'bar', data:{ labels:provLabels, datasets:[{label:'Ciudadanos', data:provData, backgroundColor:'#3b82f6'}] },
-    options:{ responsive:true, indexAxis:'y', plugins:{legend:{display:false}} }
+    type: 'bar',
+    data: { labels: provLabels, datasets: [{ label: 'Ciudadanos', data: provData, backgroundColor: '#3b82f6' }] },
+    options: { responsive: true, indexAxis: 'y', plugins: { legend: { display: false } } }
   });
 
   // Recent activity
