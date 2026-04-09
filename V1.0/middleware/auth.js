@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const { AdminUser } = require('../models');
+const { rlsContext } = require('./rls');
 
 const authenticate = async (req, res, next) => {
   try {
@@ -24,6 +25,8 @@ const authenticate = async (req, res, next) => {
     }
 
     req.user = user;
+    // Setea req.rlsScope con el rol + filtros disponibles para este user
+    rlsContext(req, res, () => {});
     next();
   } catch (err) {
     if (err.name === 'TokenExpiredError') {

@@ -37,6 +37,7 @@ if (PADRON_API_URL && PADRON_API_KEY && PADRON_API_SECRET) {
     getCitizenNames: notConfigured,
     citizenExists: notConfigured,
     listProvinces: notConfigured,
+    getProvinceCounts: notConfigured,
     listMunicipalitiesByProvince: notConfigured,
     listCollegesByMunicipality: notConfigured,
     getCollege: notConfigured,

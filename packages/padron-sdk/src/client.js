@@ -71,6 +71,10 @@ class PadronClient {
     return this._request('GET', '/v1/provinces');
   }
 
+  async getProvinceCounts() {
+    return this._request('GET', '/v1/provinces/counts');
+  }
+
   async listMunicipalitiesByProvince(provinceJceId) {
     if (!provinceJceId) throw new Error('provinceJceId requerido');
     return this._request('GET', `/v1/provinces/${provinceJceId}/municipalities`);

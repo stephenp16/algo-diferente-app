@@ -46,15 +46,76 @@ const io = new Server(server, {
 });
 
 // ============================================================
-// Middleware
+// Middleware - Security hardening
 // ============================================================
 app.set('trust proxy', 1);
+
+// --- Helmet (Security Headers) ---
+// CSP se deja desactivada porque el SPA usa <script> inline y carga CDNs
+// (Chart.js, Font Awesome, Leaflet). Todos los otros headers de helmet
+// estan activos: HSTS, X-Frame-Options, X-Content-Type-Options,
+// Referrer-Policy, Cross-Origin-Opener-Policy, Origin-Agent-Cluster, etc.
 if (helmet) {
-  // CSP desactivada porque el SPA usa <script> inline. El resto de protecciones (HSTS,
-  // X-Frame-Options, X-Content-Type-Options, Referrer-Policy, etc) sigue activo.
-  app.use(helmet({ contentSecurityPolicy: false }));
+  app.use(helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,  // CDNs (FA, chart.js) se bloquearian si no
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    hsts: {
+      maxAge: 63072000,                // 2 anos
+      includeSubDomains: true,
+      preload: true
+    },
+    frameguard: { action: 'deny' },
+    noSniff: true,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    xssFilter: true
+  }));
+
+  // Extra defense-in-depth: Permissions-Policy (restringe APIs sensibles del browser)
+  app.use((req, res, next) => {
+    res.setHeader(
+      'Permissions-Policy',
+      'accelerometer=(), camera=(self), geolocation=(self), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()'
+    );
+    next();
+  });
 }
-app.use(cors());
+
+// --- CORS estricto ---
+// En produccion, solo se aceptan los dominios conocidos. Railway, el dominio
+// final, y opcionalmente uno extra via env var CORS_EXTRA_ORIGINS (csv).
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://algo-diferente-app-production-b8b5.up.railway.app',
+  'https://algodiferente.do',
+  'https://www.algodiferente.do',
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'capacitor://localhost',      // mobile Capacitor
+  'ionic://localhost'           // mobile Ionic
+];
+const extraOrigins = (process.env.CORS_EXTRA_ORIGINS || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
+const ALLOWED_ORIGINS = [...DEFAULT_ALLOWED_ORIGINS, ...extraOrigins];
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Permitir requests sin origin (curl, server-to-server, same-origin)
+    if (!origin) return callback(null, true);
+    if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+    // Subdominios de railway.app permitidos (para previews/deploys)
+    if (/\.up\.railway\.app$/.test(new URL(origin).hostname)) return callback(null, true);
+    console.warn('[cors] bloqueado origin:', origin);
+    return callback(new Error('CORS: origen no permitido'), false);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Client-Platform', 'X-Client-App'],
+  exposedHeaders: ['X-Total-Count', 'X-Page', 'X-Limit'],
+  maxAge: 86400
+}));
+
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use(express.static(path.join(__dirname, 'public')));

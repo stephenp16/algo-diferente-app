@@ -4072,49 +4072,132 @@ async function rejectMob(item) {
 function renderAnalytics(el) {
   el.innerHTML =
     '<div class="toolbar"><span class="toolbar-title">Analiticas</span>' +
+      '<button class="btn btn-outline btn-sm" onclick="loadAnalyticsData()"><i class="fas fa-rotate-right"></i> Actualizar</button>' +
       '<button class="btn btn-primary" onclick="generateAnalyticsReport()"><i class="fas fa-file-pdf"></i> Generar Reporte</button>' +
       '<button class="btn btn-outline" onclick="aiInsights()"><i class="fas fa-brain"></i> Insights IA</button>' +
     '</div>' +
     '<div class="kpi-grid">' +
-      '<div class="kpi-card"><div class="kpi-icon blue"><i class="fas fa-user-plus"></i></div><div class="kpi-info"><h4>458</h4><p>Registros Este Mes</p></div></div>' +
-      '<div class="kpi-card"><div class="kpi-icon green"><i class="fas fa-chart-line"></i></div><div class="kpi-info"><h4>+12.5%</h4><p>Crecimiento</p></div></div>' +
-      '<div class="kpi-card"><div class="kpi-icon yellow"><i class="fas fa-bullseye"></i></div><div class="kpi-info"><h4>78%</h4><p>Tasa de Completitud</p></div></div>' +
-      '<div class="kpi-card"><div class="kpi-icon red"><i class="fas fa-clock"></i></div><div class="kpi-info"><h4>2.3 dias</h4><p>Tiempo Promedio Respuesta</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon blue"><i class="fas fa-user-plus"></i></div><div class="kpi-info"><h4 id="ana-kpi-month">0</h4><p>Registros Este Mes</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon green"><i class="fas fa-chart-line"></i></div><div class="kpi-info"><h4 id="ana-kpi-growth">0%</h4><p>Crecimiento vs Mes Anterior</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon yellow"><i class="fas fa-bullseye"></i></div><div class="kpi-info"><h4 id="ana-kpi-completeness">0%</h4><p>Tasa de Completitud</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon red"><i class="fas fa-clock"></i></div><div class="kpi-info"><h4 id="ana-kpi-response">sin datos</h4><p>Tiempo Promedio Respuesta</p></div></div>' +
     '</div>' +
     '<div class="chart-grid">' +
-      '<div class="chart-card"><h4>Tendencia de Registros</h4><canvas id="ana-trend"></canvas></div>' +
+      '<div class="chart-card"><h4>Tendencia de Registros (ultimos 12 meses)</h4><canvas id="ana-trend"></canvas></div>' +
       '<div class="chart-card"><h4>Reportes por Categoria</h4><canvas id="ana-cat"></canvas></div>' +
     '</div>' +
     '<div class="card" style="margin-bottom:1rem;"><div class="card-header"><h3>Mapa de Calor por Provincia</h3></div>' +
-      '<div class="table-wrap"><table><thead><tr><th>Provincia</th><th>Ciudadanos</th><th>Reportes</th><th>Encuestas</th><th>Intensidad</th></tr></thead><tbody>' +
-        PROVINCES_RD.slice(0,10).map(p => {
-          const c = Math.floor(Math.random()*2000)+100;
-          const r = Math.floor(Math.random()*100);
-          const s = Math.floor(Math.random()*50);
-          const intensity = Math.min(100, Math.floor(c/20));
-          return '<tr><td>' + p + '</td><td>' + formatNumber(c) + '</td><td>' + r + '</td><td>' + s + '</td><td><div style="width:100%;height:20px;background:rgba(59,130,246,' + (intensity/100).toFixed(2) + ');border-radius:4px;"></div></td></tr>';
-        }).join('') +
-      '</tbody></table></div></div>' +
+      '<div class="table-wrap"><table><thead><tr>' +
+        '<th>Provincia</th>' +
+        '<th style="text-align:right;">En Padron</th>' +
+        '<th style="text-align:right;">Registrados</th>' +
+        '<th style="text-align:right;">Cobertura %</th>' +
+        '<th style="text-align:right;">Reportes</th>' +
+        '<th style="text-align:right;">Encuestas</th>' +
+        '<th>Intensidad</th>' +
+      '</tr></thead><tbody id="ana-heatmap-body"><tr><td colspan="7" style="text-align:center;padding:1rem;color:#94a3b8;">Cargando...</td></tr></tbody></table></div>' +
+    '</div>' +
     '<div class="card"><div class="card-header"><h3>Segmentos</h3><button class="btn btn-sm btn-primary" onclick="openSegmentModal()"><i class="fas fa-plus"></i> Nuevo Segmento</button></div><div id="segments-table"></div></div>';
 
-  // Charts
-  const months = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-  state.charts.anaTrend = new Chart(document.getElementById('ana-trend'), {
-    type:'line', data:{ labels:months, datasets:[{label:'Registros', data:months.map(()=>Math.floor(Math.random()*500)+200), borderColor:'#3b82f6', backgroundColor:'rgba(59,130,246,.1)', fill:true, tension:.4}] },
-    options:{ responsive:true, plugins:{legend:{display:false}} }
-  });
-  state.charts.anaCat = new Chart(document.getElementById('ana-cat'), {
-    type:'bar', data:{ labels:['Infraestructura','Seguridad','Salud','Educacion','M. Ambiente'], datasets:[{label:'Reportes', data:[120,95,78,65,45], backgroundColor:['#3b82f6','#ef4444','#10b981','#f59e0b','#8b5cf6']}] },
-    options:{ responsive:true, plugins:{legend:{display:false}} }
-  });
+  loadAnalyticsData();
+}
 
-  const segments = demoData('segments');
-  const st = document.getElementById('segments-table');
-  if (st) st.innerHTML = createTable(
-    [{key:'name',label:'Nombre'},{key:'criteria',label:'Criterio'},{key:'count',label:'Ciudadanos',render:v=>formatNumber(v)},{key:'createdAt',label:'Creado',type:'date'}],
-    segments,
-    [{key:'edit',label:'Editar',icon:'pen'},{key:'delete',label:'Eliminar',icon:'trash'}]
-  );
+async function loadAnalyticsData() {
+  ['anaTrend', 'anaCat'].forEach(k => { if (state.charts[k]) { try { state.charts[k].destroy(); } catch(_){} state.charts[k] = null; } });
+
+  // ---------- KPIs ----------
+  try {
+    const summaryResp = await api('/analytics/summary');
+    const s = summaryResp.data || {};
+    const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setText('ana-kpi-month', formatNumber(s.registros_este_mes || 0));
+    const growth = s.crecimiento_pct || 0;
+    setText('ana-kpi-growth', (growth >= 0 ? '+' : '') + growth + '%');
+    setText('ana-kpi-completeness', (s.tasa_completitud_pct || 0) + '%');
+    setText('ana-kpi-response', s.tiempo_promedio_respuesta_label || 'sin datos');
+  } catch (e) { console.warn('analytics summary:', e.message); }
+
+  // ---------- Trend chart ----------
+  try {
+    const trendResp = await api('/analytics/trend?months=12');
+    const series = trendResp.data || [];
+    const labels = series.map(r => {
+      const [y, m] = r.month.split('-');
+      const names = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+      return names[parseInt(m, 10) - 1] + ' ' + y.slice(2);
+    });
+    const data = series.map(r => r.count || 0);
+    state.charts.anaTrend = new Chart(document.getElementById('ana-trend'), {
+      type: 'line',
+      data: { labels, datasets: [{ label: 'Registros', data, borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,.1)', fill: true, tension: .4 }] },
+      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+    });
+  } catch (e) { console.warn('analytics trend:', e.message); }
+
+  // ---------- Reports by category chart ----------
+  try {
+    const catResp = await api('/analytics/reports-by-category');
+    const rows = catResp.data || [];
+    const labels = rows.map(r => r.category);
+    const data = rows.map(r => r.count);
+    const colors = ['#3b82f6','#ef4444','#10b981','#f59e0b','#8b5cf6','#ec4899','#06b6d4','#84cc16'];
+    state.charts.anaCat = new Chart(document.getElementById('ana-cat'), {
+      type: 'bar',
+      data: { labels: labels.length ? labels : ['Sin datos'], datasets: [{ label: 'Reportes', data: data.length ? data : [0], backgroundColor: colors }] },
+      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+    });
+  } catch (e) { console.warn('analytics reports-by-category:', e.message); }
+
+  // ---------- Heatmap table ----------
+  try {
+    const hmResp = await api('/analytics/heatmap');
+    const rows = hmResp.data || [];
+    const maxPadron = rows.reduce((m, r) => Math.max(m, r.padron_count), 1);
+    const body = document.getElementById('ana-heatmap-body');
+    if (body) {
+      if (rows.length === 0) {
+        body.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:1rem;color:#94a3b8;">Sin datos</td></tr>';
+      } else {
+        body.innerHTML = rows.map(r => {
+          const intensity = maxPadron > 0 ? r.padron_count / maxPadron : 0;
+          return '<tr>' +
+            '<td>' + esc(r.province) + '</td>' +
+            '<td style="text-align:right;font-variant-numeric:tabular-nums;">' + formatNumber(r.padron_count) + '</td>' +
+            '<td style="text-align:right;font-variant-numeric:tabular-nums;">' + formatNumber(r.registered_count) + '</td>' +
+            '<td style="text-align:right;font-variant-numeric:tabular-nums;color:' + (r.coverage_pct >= 50 ? '#10b981' : r.coverage_pct >= 10 ? '#f59e0b' : '#64748b') + ';">' + r.coverage_pct + '%</td>' +
+            '<td style="text-align:right;font-variant-numeric:tabular-nums;">' + formatNumber(r.reports_count) + '</td>' +
+            '<td style="text-align:right;font-variant-numeric:tabular-nums;">' + formatNumber(r.surveys_count) + '</td>' +
+            '<td><div style="width:100%;height:18px;background:rgba(59,130,246,' + intensity.toFixed(2) + ');border-radius:4px;"></div></td>' +
+          '</tr>';
+        }).join('');
+      }
+    }
+  } catch (e) {
+    console.warn('analytics heatmap:', e.message);
+    const body = document.getElementById('ana-heatmap-body');
+    if (body) body.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#ef4444;">Error cargando mapa de calor</td></tr>';
+  }
+
+  // ---------- Segments ----------
+  try {
+    const segResp = await api('/analytics/segments');
+    const segs = segResp.data || segResp.rows || [];
+    const st = document.getElementById('segments-table');
+    if (st) {
+      if (segs.length === 0) {
+        st.innerHTML = '<p style="text-align:center;padding:1rem;color:#94a3b8;">No hay segmentos creados</p>';
+      } else {
+        st.innerHTML = createTable(
+          [{key:'name',label:'Nombre'},{key:'criteria',label:'Criterio',render:v=> typeof v === 'object' ? JSON.stringify(v) : (v||'')},{key:'citizen_count',label:'Ciudadanos',render:v=>formatNumber(v||0)},{key:'createdAt',label:'Creado',type:'date'}],
+          segs,
+          [{key:'edit',label:'Editar',icon:'pen'},{key:'delete',label:'Eliminar',icon:'trash'}]
+        );
+      }
+    }
+  } catch (e) {
+    const st = document.getElementById('segments-table');
+    if (st) st.innerHTML = '<p style="text-align:center;padding:1rem;color:#94a3b8;">No hay segmentos creados</p>';
+  }
 }
 
 function openSegmentModal() {

@@ -289,6 +289,9 @@ router.get('/', async (req, res) => {
     if (source_landing_slug) where.source_landing_slug = source_landing_slug;
     if (source_partner_id) where.source_partner_id = source_partner_id;
     if (completion_status) where.completion_status = completion_status;
+    // Row-Level Security: PARTNER users solo ven citizens de su partner_id
+    const { applyRlsToWhere } = require('../middleware/rls');
+    applyRlsToWhere(req, 'Citizen', where);
     if (completeness_min || completeness_max) {
       where.completeness_percent = {};
       if (completeness_min) where.completeness_percent[Op.gte] = parseInt(completeness_min, 10);

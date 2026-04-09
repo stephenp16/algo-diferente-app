@@ -8,9 +8,204 @@ const {
 const { authenticate } = require('../middleware/auth');
 const { paginate, buildPaginationMeta } = require('../utils/helpers');
 const claudeService = require('../services/claude');
+const padronClient = require('../services/padronClient');
 
 // Todas las rutas requieren autenticacion
 router.use(authenticate);
+
+// ============================================================
+// GET /summary - KPIs reales de la pagina Analiticas
+// ============================================================
+router.get('/summary', async (req, res) => {
+  try {
+    const now = new Date();
+    const startThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const endLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
+
+    const [
+      totalCitizens,
+      completeCitizens,
+      thisMonthCount,
+      lastMonthCount,
+      avgResolutionHoursRow
+    ] = await Promise.all([
+      Citizen.count(),
+      Citizen.count({ where: { completion_status: 'COMPLETE' } }),
+      Citizen.count({ where: { created_at: { [Op.gte]: startThisMonth } } }),
+      Citizen.count({ where: { created_at: { [Op.between]: [startLastMonth, endLastMonth] } } }),
+      Report.findOne({
+        attributes: [
+          [fn('AVG', literal('TIMESTAMPDIFF(HOUR, report_date, resolution_date)')), 'avg_hours']
+        ],
+        where: { resolution_date: { [Op.ne]: null } },
+        raw: true
+      })
+    ]);
+
+    const growthPct = lastMonthCount > 0
+      ? (((thisMonthCount - lastMonthCount) / lastMonthCount) * 100).toFixed(1)
+      : (thisMonthCount > 0 ? '100.0' : '0.0');
+    const completenessPct = totalCitizens > 0
+      ? ((completeCitizens / totalCitizens) * 100).toFixed(1)
+      : '0.0';
+    const avgHours = parseFloat(avgResolutionHoursRow && avgResolutionHoursRow.avg_hours) || 0;
+    const avgResponseLabel = avgHours === 0
+      ? 'sin datos'
+      : avgHours >= 24
+        ? (avgHours / 24).toFixed(1) + ' dias'
+        : avgHours.toFixed(1) + ' horas';
+
+    res.json({
+      data: {
+        registros_este_mes: thisMonthCount,
+        registros_mes_anterior: lastMonthCount,
+        crecimiento_pct: parseFloat(growthPct),
+        total_ciudadanos: totalCitizens,
+        completos: completeCitizens,
+        tasa_completitud_pct: parseFloat(completenessPct),
+        tiempo_promedio_respuesta_horas: avgHours,
+        tiempo_promedio_respuesta_label: avgResponseLabel
+      }
+    });
+  } catch (err) {
+    console.error('Error en /analytics/summary:', err);
+    res.status(500).json({ error: 'Error al obtener KPIs de analiticas' });
+  }
+});
+
+// ============================================================
+// GET /trend?months=12 - serie mensual de registros
+// ============================================================
+router.get('/trend', async (req, res) => {
+  try {
+    const months = Math.min(parseInt(req.query.months, 10) || 12, 24);
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
+
+    const rows = await Citizen.findAll({
+      attributes: [
+        [fn('DATE_FORMAT', col('created_at'), '%Y-%m'), 'month'],
+        [fn('COUNT', col('id')), 'count']
+      ],
+      where: { created_at: { [Op.gte]: start } },
+      group: [literal("DATE_FORMAT(created_at, '%Y-%m')")],
+      order: [[literal("DATE_FORMAT(created_at, '%Y-%m')"), 'ASC']],
+      raw: true
+    });
+
+    const map = {};
+    for (let i = 0; i < months; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - (months - 1 - i), 1);
+      const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+      map[key] = 0;
+    }
+    rows.forEach(r => { if (r.month in map) map[r.month] = parseInt(r.count, 10) || 0; });
+    const series = Object.entries(map).map(([month, count]) => ({ month, count }));
+
+    res.json({ data: series });
+  } catch (err) {
+    console.error('Error en /analytics/trend:', err);
+    res.status(500).json({ error: 'Error al obtener tendencia de registros' });
+  }
+});
+
+// ============================================================
+// GET /reports-by-category - conteo real de reportes por categoria
+// ============================================================
+router.get('/reports-by-category', async (req, res) => {
+  try {
+    const rows = await Report.findAll({
+      attributes: [
+        'category',
+        [fn('COUNT', col('id')), 'count']
+      ],
+      group: ['category'],
+      order: [[literal('count'), 'DESC']],
+      raw: true
+    });
+    res.json({ data: rows.map(r => ({ category: r.category || 'sin_categoria', count: parseInt(r.count, 10) || 0 })) });
+  } catch (err) {
+    console.error('Error en /analytics/reports-by-category:', err);
+    res.status(500).json({ error: 'Error al obtener reportes por categoria' });
+  }
+});
+
+// ============================================================
+// GET /heatmap - Mapa de calor por provincia combinando:
+//   - padron_count: total del padron electoral (via padron-api /v1/provinces/counts)
+//   - registered_count: citizens en MySQL por province
+//   - reports_count: reportes por province
+//   - surveys_count: respuestas de encuestas de ciudadanos de esa province
+// ============================================================
+router.get('/heatmap', async (req, res) => {
+  try {
+    let padronCounts = [];
+    try {
+      const padronResp = await padronClient.getProvinceCounts();
+      padronCounts = (padronResp && padronResp.data) || [];
+    } catch (e) {
+      console.warn('[heatmap] padron-api inaccesible:', e.message);
+    }
+
+    const citizensByProv = await Citizen.findAll({
+      attributes: ['province', [fn('COUNT', col('id')), 'count']],
+      where: { province: { [Op.ne]: null } },
+      group: ['province'],
+      raw: true
+    });
+    const citizensMap = {};
+    citizensByProv.forEach(r => { citizensMap[(r.province || '').toUpperCase().trim()] = parseInt(r.count, 10) || 0; });
+
+    const reportsByProv = await Report.findAll({
+      attributes: ['province', [fn('COUNT', col('id')), 'count']],
+      where: { province: { [Op.ne]: null } },
+      group: ['province'],
+      raw: true
+    });
+    const reportsMap = {};
+    reportsByProv.forEach(r => { reportsMap[(r.province || '').toUpperCase().trim()] = parseInt(r.count, 10) || 0; });
+
+    // Survey responses por province via join con citizens
+    const surveysByProv = await SurveyResponse.findAll({
+      attributes: [
+        [col('Citizen.province'), 'province'],
+        [fn('COUNT', col('SurveyResponse.id')), 'count']
+      ],
+      include: [{ model: Citizen, attributes: [], required: true, where: { province: { [Op.ne]: null } } }],
+      group: ['Citizen.province'],
+      raw: true
+    });
+    const surveysMap = {};
+    surveysByProv.forEach(r => { surveysMap[(r.province || '').toUpperCase().trim()] = parseInt(r.count, 10) || 0; });
+
+    const padronMap = {};
+    padronCounts.forEach(p => { padronMap[(p.name || '').toUpperCase().trim()] = p.citizen_count; });
+
+    const allProvinces = new Set();
+    Object.keys(padronMap).forEach(n => n && allProvinces.add(n));
+    Object.keys(citizensMap).forEach(n => n && allProvinces.add(n));
+    Object.keys(reportsMap).forEach(n => n && allProvinces.add(n));
+    Object.keys(surveysMap).forEach(n => n && allProvinces.add(n));
+
+    const rows = Array.from(allProvinces).map(name => ({
+      province: name,
+      padron_count: padronMap[name] || 0,
+      registered_count: citizensMap[name] || 0,
+      reports_count: reportsMap[name] || 0,
+      surveys_count: surveysMap[name] || 0,
+      coverage_pct: (padronMap[name] || 0) > 0
+        ? parseFloat(((citizensMap[name] || 0) / padronMap[name] * 100).toFixed(2))
+        : 0
+    }));
+    rows.sort((a, b) => b.padron_count - a.padron_count);
+
+    res.json({ data: rows });
+  } catch (err) {
+    console.error('Error en /analytics/heatmap:', err);
+    res.status(500).json({ error: 'Error al obtener mapa de calor' });
+  }
+});
 
 // GET /dashboard - Estadisticas principales del dashboard
 router.get('/dashboard', async (req, res) => {

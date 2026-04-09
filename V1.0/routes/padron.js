@@ -75,6 +75,15 @@ router.get('/provinces', async (req, res) => {
   }
 });
 
+router.get('/provinces/counts', async (req, res) => {
+  try {
+    const data = await padronClient.getProvinceCounts();
+    res.json(data);
+  } catch (err) {
+    handleError(err, res);
+  }
+});
+
 router.get('/provinces/:jce_id/municipalities', async (req, res) => {
   try {
     const data = await padronClient.listMunicipalitiesByProvince(parseInt(req.params.jce_id, 10));
