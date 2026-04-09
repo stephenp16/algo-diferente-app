@@ -311,6 +311,37 @@ const startServer = async () => {
       console.log('Default admin created: admin@sistema.com / admin123');
     }
 
+    // Reset admin password via env var (one-shot recovery)
+    // Setear ADMIN_RESET_EMAIL + ADMIN_RESET_PASSWORD en Railway, reiniciar una vez,
+    // luego BORRAR las env vars.
+    if (process.env.ADMIN_RESET_EMAIL && process.env.ADMIN_RESET_PASSWORD) {
+      try {
+        const email = process.env.ADMIN_RESET_EMAIL.trim().toLowerCase();
+        const newHash = await bcrypt.hash(process.env.ADMIN_RESET_PASSWORD, 10);
+        let admin = await db.AdminUser.findOne({ where: { email } });
+        if (admin) {
+          const updates = { password_hash: newHash, active: true };
+          // Desbloquear si el modelo tiene campos de lockout
+          if ('failed_login_attempts' in admin.dataValues) updates.failed_login_attempts = 0;
+          if ('locked_until' in admin.dataValues) updates.locked_until = null;
+          await admin.update(updates);
+          console.log(`[admin-reset] Password reset OK para ${email} (cuenta desbloqueada)`);
+        } else {
+          await db.AdminUser.create({
+            full_name: 'Super Administrador',
+            email,
+            password_hash: newHash,
+            role: 'SUPERADMIN',
+            active: true
+          });
+          console.log(`[admin-reset] Admin creado: ${email}`);
+        }
+        console.log('[admin-reset] IMPORTANTE: borra ADMIN_RESET_EMAIL y ADMIN_RESET_PASSWORD de Railway despues de este arranque.');
+      } catch (e) {
+        console.error('[admin-reset] error:', e.message);
+      }
+    }
+
     // Initialize scheduler
     scheduler.init(db, emailService, smsService);
 
