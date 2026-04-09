@@ -4076,15 +4076,15 @@ function renderBiometric(el) {
     '<div class="toolbar">' +
       '<span class="toolbar-title">Verificaciones Biometricas</span>' +
       '<input type="text" placeholder="Buscar por cedula..." id="bio-search" style="width:200px;">' +
-      '<select id="bio-status-filter"><option value="">Estado</option><option value="verificado">Verificado</option><option value="pendiente">Pendiente</option><option value="fallido">Fallido</option></select>' +
-      '<select id="bio-type-filter"><option value="">Tipo</option><option value="facial">Facial</option><option value="huella">Huella Dactilar</option><option value="iris">Iris</option></select>' +
+      '<select id="bio-status-filter"><option value="">Estado</option><option value="VERIFIED">Verificado</option><option value="PENDING">Pendiente</option><option value="REJECTED">Rechazado</option><option value="NONE">Sin verificar</option></select>' +
+      '<select id="bio-type-filter"><option value="">Tipo</option><option value="cedula">Cedula</option><option value="facial">Facial</option><option value="huella">Huella Dactilar</option></select>' +
       '<button class="btn btn-primary" onclick="openBiometricModal()"><i class="fas fa-plus"></i> Nueva Verificacion</button>' +
     '</div>' +
-    '<div class="kpi-grid" style="margin-bottom:1rem;">' +
-      '<div class="kpi-card"><div class="kpi-icon green"><i class="fas fa-check-circle"></i></div><div class="kpi-info"><h4>8,542</h4><p>Verificados</p></div></div>' +
-      '<div class="kpi-card"><div class="kpi-icon yellow"><i class="fas fa-hourglass-half"></i></div><div class="kpi-info"><h4>234</h4><p>Pendientes</p></div></div>' +
-      '<div class="kpi-card"><div class="kpi-icon red"><i class="fas fa-times-circle"></i></div><div class="kpi-info"><h4>45</h4><p>Fallidos</p></div></div>' +
-      '<div class="kpi-card"><div class="kpi-icon blue"><i class="fas fa-percentage"></i></div><div class="kpi-info"><h4>96.8%</h4><p>Tasa de Exito</p></div></div>' +
+    '<div class="kpi-grid" id="bio-kpis" style="margin-bottom:1rem;">' +
+      '<div class="kpi-card"><div class="kpi-icon green"><i class="fas fa-check-circle"></i></div><div class="kpi-info"><h4 id="bio-kpi-verified">0</h4><p>Verificados</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon yellow"><i class="fas fa-hourglass-half"></i></div><div class="kpi-info"><h4 id="bio-kpi-pending">0</h4><p>Pendientes</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon red"><i class="fas fa-times-circle"></i></div><div class="kpi-info"><h4 id="bio-kpi-rejected">0</h4><p>Rechazados</p></div></div>' +
+      '<div class="kpi-card"><div class="kpi-icon blue"><i class="fas fa-percentage"></i></div><div class="kpi-info"><h4 id="bio-kpi-rate">0%</h4><p>Tasa de Exito</p></div></div>' +
     '</div>' +
     '<div class="card"><div id="bio-table"></div><div id="bio-pagination"></div></div>';
 
@@ -4092,11 +4092,38 @@ function renderBiometric(el) {
   document.getElementById('bio-status-filter').addEventListener('change', () => loadBiometric());
   document.getElementById('bio-type-filter').addEventListener('change', () => loadBiometric());
   loadBiometric();
+  loadBiometricStats();
+}
+
+async function loadBiometricStats() {
+  try {
+    const res = await api('/biometric/stats');
+    const d = res.data || {};
+    // byStatus puede venir como array [{verification_status, count}] o como objeto
+    const byStatusMap = {};
+    if (Array.isArray(d.by_status)) {
+      d.by_status.forEach(r => { byStatusMap[r.verification_status] = parseInt(r.count, 10) || 0; });
+    } else if (typeof d.by_status === 'object' && d.by_status) {
+      Object.assign(byStatusMap, d.by_status);
+    }
+    const verified = byStatusMap.VERIFIED || 0;
+    const pending = byStatusMap.PENDING || 0;
+    const rejected = byStatusMap.REJECTED || 0;
+    const total = parseInt(d.total || (verified + pending + rejected), 10);
+    const rate = total > 0 ? ((verified / total) * 100).toFixed(1) : '0';
+    const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setText('bio-kpi-verified', formatNumber(verified));
+    setText('bio-kpi-pending', formatNumber(pending));
+    setText('bio-kpi-rejected', formatNumber(rejected));
+    setText('bio-kpi-rate', rate + '%');
+  } catch (e) {
+    console.warn('No se pudo cargar stats de biometricos:', e.message);
+  }
 }
 
 async function loadBiometric() {
   try { const res = await api('/biometric'); biometricData = res.data || []; }
-  catch(e) { biometricData = demoData('biometric'); }
+  catch(e) { biometricData = []; }
   const tbl = document.getElementById('bio-table');
   if (!tbl) return;
   tbl.innerHTML = createTable(

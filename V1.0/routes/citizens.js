@@ -436,7 +436,8 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// DELETE /:id - Soft delete
+// DELETE /:id - Hard delete (removes row from DB)
+// Si ?soft=true, solo marca active=false en vez de borrar.
 router.delete('/:id', async (req, res) => {
   try {
     const citizen = await Citizen.findByPk(req.params.id);
@@ -445,12 +446,23 @@ router.delete('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Ciudadano no encontrado' });
     }
 
-    await citizen.update({ active: false });
+    if (req.query.soft === 'true') {
+      await citizen.update({ active: false });
+      return res.json({ message: 'Ciudadano desactivado exitosamente' });
+    }
 
-    res.json({ message: 'Ciudadano desactivado exitosamente' });
+    // Hard delete - remueve de la tabla completamente
+    await citizen.destroy();
+    res.json({ message: 'Ciudadano eliminado exitosamente' });
   } catch (err) {
-    console.error('Error al desactivar ciudadano:', err);
-    res.status(500).json({ error: 'Error al desactivar ciudadano' });
+    console.error('Error al eliminar ciudadano:', err);
+    // Si hay FK constraint (por ejemplo members, biometric, etc), devolver mensaje claro
+    if (err.name === 'SequelizeForeignKeyConstraintError') {
+      return res.status(409).json({
+        error: 'No se puede eliminar: el ciudadano tiene registros asociados (afiliaciones, biometricos, etc). Use ?soft=true para desactivarlo.'
+      });
+    }
+    res.status(500).json({ error: 'Error al eliminar ciudadano' });
   }
 });
 
