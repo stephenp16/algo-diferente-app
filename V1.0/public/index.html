@@ -376,8 +376,8 @@ textarea.form-control { resize:vertical; min-height:80px; }
       <div class="nav-item" data-route="#/citizens"><i class="fas fa-users"></i>Ciudadanos</div>
       <div class="nav-item" data-route="#/surveys"><i class="fas fa-poll"></i>Encuestas</div>
       <div class="nav-item" data-route="#/reports"><i class="fas fa-flag"></i>Reportes</div>
-      <div class="nav-section">Afiliacion PED</div>
-      <div class="nav-item" data-route="#/members"><i class="fas fa-id-card"></i>Afiliados PED</div>
+      <div class="nav-section">Afiliacion Algo Diferente</div>
+      <div class="nav-item" data-route="#/members"><i class="fas fa-id-card"></i>Afiliados Algo Diferente</div>
       <div class="nav-section">Gestion</div>
       <div class="nav-item" data-route="#/institutions"><i class="fas fa-building-columns"></i>Instituciones</div>
       <div class="nav-item" data-route="#/partners"><i class="fas fa-handshake"></i>Aliados</div>
@@ -3473,11 +3473,11 @@ function loadLandingHtmlFile(input) {
 /* ===================== MOBILIZATIONS ===================== */
 let mobsData = [];
 
-/* ===================== AFILIACION PED (Members) ===================== */
+/* ===================== AFILIACION ALGO DIFERENTE (Members) ===================== */
 function renderMembers(el) {
   el.innerHTML =
     '<div class="toolbar">' +
-      '<span class="toolbar-title">Afiliados PED</span>' +
+      '<span class="toolbar-title">Afiliados Algo Diferente</span>' +
       '<button class="btn btn-secondary" onclick="memTab(\'list\')" id="mem-tab-list-btn"><i class="fas fa-list"></i> Lista</button>' +
       '<button class="btn btn-secondary" onclick="memTab(\'register\')" id="mem-tab-register-btn"><i class="fas fa-user-plus"></i> Registrar</button>' +
       '<button class="btn btn-secondary" onclick="memTab(\'stats\')" id="mem-tab-stats-btn"><i class="fas fa-chart-bar"></i> Estadisticas</button>' +
