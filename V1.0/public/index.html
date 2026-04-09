@@ -886,6 +886,7 @@ let citizenProvince = '';
 let citizenStatus = '';
 let citizenSource = '';        // registration_source filter
 let citizenPartnerId = '';     // source_partner_id filter
+let citizenCompletion = '';    // completion_status filter: '' | 'PENDING' | 'COMPLETE'
 let citizensData = [];
 let citizenPartnerOptions = []; // cache de partners para el dropdown
 
@@ -917,6 +918,11 @@ function renderCitizens(el) {
       '<select id="citizen-status-filter"><option value="">Estado</option><option value="activo"' + (citizenStatus==='activo'?' selected':'') + '>Activo</option><option value="inactivo"' + (citizenStatus==='inactivo'?' selected':'') + '>Inactivo</option><option value="pendiente"' + (citizenStatus==='pendiente'?' selected':'') + '>Pendiente</option></select>' +
       '<select id="citizen-source-filter">' + REGISTRATION_SOURCES.map(s => '<option value="'+s.value+'"'+(citizenSource===s.value?' selected':'')+'>'+s.label+'</option>').join('') + '</select>' +
       '<select id="citizen-partner-filter"><option value="">Todos los partners</option></select>' +
+      '<select id="citizen-completion-filter">' +
+        '<option value="">Completitud</option>' +
+        '<option value="PENDING"' + (citizenCompletion==='PENDING'?' selected':'') + '>Pendientes (incompletos)</option>' +
+        '<option value="COMPLETE"' + (citizenCompletion==='COMPLETE'?' selected':'') + '>Completos (100%)</option>' +
+      '</select>' +
       '<button class="btn btn-primary" onclick="openCitizenModal()"><i class="fas fa-plus"></i> Nuevo Ciudadano</button>' +
       '<button class="btn btn-success" onclick="exportCitizensExcel()"><i class="fas fa-file-excel"></i> Exportar Excel</button>' +
       '<label class="btn btn-outline" style="cursor:pointer;"><i class="fas fa-upload"></i> Importar<input type="file" accept=".xlsx,.xls" style="display:none;" onchange="importCitizensExcel(event)"></label>' +
@@ -928,6 +934,7 @@ function renderCitizens(el) {
   document.getElementById('citizen-status-filter').addEventListener('change', e => { citizenStatus = e.target.value; citizenPage = 1; loadCitizens(); });
   document.getElementById('citizen-source-filter').addEventListener('change', e => { citizenSource = e.target.value; citizenPage = 1; loadCitizens(); });
   document.getElementById('citizen-partner-filter').addEventListener('change', e => { citizenPartnerId = e.target.value; citizenPage = 1; loadCitizens(); });
+  document.getElementById('citizen-completion-filter').addEventListener('change', e => { citizenCompletion = e.target.value; citizenPage = 1; loadCitizens(); });
 
   // Cargar opciones de partner async
   ensurePartnerOptions().then(() => {
@@ -947,6 +954,7 @@ async function loadCitizens() {
   if (citizenStatus) params.set('status', citizenStatus);
   if (citizenSource) params.set('registration_source', citizenSource);
   if (citizenPartnerId) params.set('source_partner_id', citizenPartnerId);
+  if (citizenCompletion) params.set('completion_status', citizenCompletion);
   try {
     const res = await api('/citizens?' + params);
     citizensData = res.data || res.citizens || [];
@@ -959,14 +967,27 @@ async function loadCitizens() {
 }
 
 function renderCitizensTable(data, meta) {
+  const renderCompleteness = (v, r) => {
+    const p = parseInt(r.completeness_percent || 0, 10);
+    const isComplete = p === 100;
+    const color = isComplete ? '#10b981' : (p >= 66 ? '#f59e0b' : '#ef4444');
+    const label = isComplete ? '100%' : (p + '%');
+    return '<div style="display:flex;align-items:center;gap:.4rem;min-width:90px;">' +
+      '<div style="flex:1;background:#e2e8f0;border-radius:99px;height:6px;overflow:hidden;">' +
+        '<div style="width:' + p + '%;height:100%;background:' + color + ';"></div>' +
+      '</div>' +
+      '<span style="font-size:.7rem;font-weight:600;color:' + color + ';min-width:32px;text-align:right;">' + label + '</span>' +
+      (isComplete ? ' <i class="fas fa-check-circle" style="color:#10b981;font-size:.75rem;" title="Ciudadano 100% completo"></i>' : '') +
+    '</div>';
+  };
   const cols = [
     {key:'cedula',label:'Cedula'},
-    {key:'name',label:'Nombre', render:(v,r)=> esc((r.firstName||r.name||'') + ' ' + (r.lastName||''))},
-    {key:'email',label:'Email'},
-    {key:'phone',label:'Telefono'},
+    {key:'name',label:'Nombre', render:(v,r)=> esc((r.full_name||r.firstName||r.name||'') + ' ' + (r.last_name||r.lastName||''))},
+    {key:'phone',label:'Telefono', render:(v,r)=> r.phone || '<span style="color:#94a3b8;font-style:italic;">falta</span>'},
+    {key:'email',label:'Email', render:(v,r)=> r.email || '<span style="color:#94a3b8;font-style:italic;">falta</span>'},
     {key:'province',label:'Provincia'},
-    {key:'status',label:'Estado',type:'badge'},
-    {key:'createdAt',label:'Fecha Registro',type:'date'}
+    {key:'completeness_percent',label:'Completitud', render: renderCompleteness},
+    {key:'createdAt',label:'Fecha',type:'date'}
   ];
   const actions = [
     {key:'edit',label:'Editar',icon:'pen'},
