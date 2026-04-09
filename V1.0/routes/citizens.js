@@ -259,11 +259,15 @@ router.get('/', async (req, res) => {
       limit = 20,
       search,
       province,
-      registration_source,    // categoria: admin_create, public_landing, partner_landing, mobile_app, etc
-      source_landing_id,      // landing especifica
-      source_landing_slug,    // alternativa por slug
-      source_partner_id,      // todos los registros de un partner (across landings)
-      active
+      administrative_zone,    // municipio
+      registration_source,
+      source_landing_id,
+      source_landing_slug,
+      source_partner_id,
+      active,
+      completion_status,      // 'PENDING' | 'COMPLETE'
+      completeness_min,       // 0-100, filtro por rango
+      completeness_max
     } = req.query;
 
     const where = {};
@@ -278,11 +282,18 @@ router.get('/', async (req, res) => {
     }
 
     if (province) where.province = province;
+    if (administrative_zone) where.administrative_zone = administrative_zone;
     if (active !== undefined) where.active = active === 'true';
     if (registration_source) where.registration_source = registration_source;
     if (source_landing_id) where.source_landing_id = source_landing_id;
     if (source_landing_slug) where.source_landing_slug = source_landing_slug;
     if (source_partner_id) where.source_partner_id = source_partner_id;
+    if (completion_status) where.completion_status = completion_status;
+    if (completeness_min || completeness_max) {
+      where.completeness_percent = {};
+      if (completeness_min) where.completeness_percent[Op.gte] = parseInt(completeness_min, 10);
+      if (completeness_max) where.completeness_percent[Op.lte] = parseInt(completeness_max, 10);
+    }
 
     const query = paginate({
       where,

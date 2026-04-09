@@ -238,6 +238,24 @@ const startServer = async () => {
       "ALTER TABLE citizens ADD COLUMN biometric_verification_id CHAR(36) NULL",
       'citizens.biometric_verification_id'
     );
+    // Completeness tracking (porcentaje + estado) en citizens
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN completeness_percent TINYINT UNSIGNED DEFAULT 0",
+      'citizens.completeness_percent'
+    );
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN completion_status ENUM('PENDING','COMPLETE') DEFAULT 'PENDING'",
+      'citizens.completion_status'
+    );
+    await safeAlter(
+      "CREATE INDEX idx_citizens_completion_status ON citizens (completion_status)",
+      'idx citizens.completion_status'
+    );
+    await safeAlter(
+      "CREATE INDEX idx_citizens_completeness_percent ON citizens (completeness_percent)",
+      'idx citizens.completeness_percent'
+    );
+
     // Phase 2: surveys publicas
     await safeAlter(
       "ALTER TABLE surveys ADD COLUMN slug VARCHAR(255) NULL UNIQUE",
