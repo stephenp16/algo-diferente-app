@@ -1,13 +1,12 @@
 const express = require('express');
 const router = express.Router();
-const path = require('path');
-const fs = require('fs');
 const crypto = require('crypto');
 const { Op, fn, col, literal } = require('sequelize');
 const { BiometricVerification, BiometricFraudAlert, DocumentImage, Citizen, sequelize } = require('../models');
 const { authenticate } = require('../middleware/auth');
 const { paginate, buildPaginationMeta } = require('../utils/helpers');
 const kyc = require('../services/kyc');
+const storage = require('../services/storage');
 
 // Optional rate limit en endpoint publico
 let rateLimit = null;
@@ -16,11 +15,9 @@ const publicCaptureLimiter = rateLimit
   ? rateLimit({ windowMs: 60 * 1000, max: 5, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiadas capturas, espere un minuto' } })
   : (req, _res, next) => next();
 
-const KYC_DIR = path.join(__dirname, '..', process.env.KYC_STORAGE_DIR || 'uploads/biometric');
-
-function ensureDir(dir) {
-  try { fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
-}
+// Prefijo del object key dentro del storage (S3 o disco). Mantiene el formato
+// historico de URLs '/uploads/biometric/<id>/<file>' para compat con DB.
+const KYC_PREFIX = (process.env.KYC_STORAGE_DIR || 'uploads/biometric').replace(/^\/+/, '').replace(/\/+$/, '');
 
 /**
  * Decodifica un dataURL base64 (data:image/jpeg;base64,XXX) o base64 plano
@@ -63,19 +60,23 @@ router.post('/public-capture', publicCaptureLimiter, async (req, res) => {
     const citizen = await Citizen.findOne({ where: { cedula } });
     if (!citizen) return res.status(404).json({ error: 'Ciudadano no encontrado. Completa el registro primero.' });
 
-    // Guardar archivos en disco con sha256 en el nombre
-    const dir = path.join(KYC_DIR, citizen.id);
-    ensureDir(dir);
+    // Guardar archivos via storage adapter (S3 o disco) con sha256 en el nombre
     const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
-    const selfiePath = path.join(dir, 'selfie_' + sha(selfieBuf) + '.jpg');
-    const frontPath  = path.join(dir, 'front_'  + sha(frontBuf)  + '.jpg');
-    fs.writeFileSync(selfiePath, selfieBuf);
-    fs.writeFileSync(frontPath, frontBuf);
-    let backPath = null;
+    const selfieKey = `${KYC_PREFIX}/${citizen.id}/selfie_${sha(selfieBuf)}.jpg`;
+    const frontKey  = `${KYC_PREFIX}/${citizen.id}/front_${sha(frontBuf)}.jpg`;
+    await storage.putBuffer(selfieKey, selfieBuf, 'image/jpeg');
+    await storage.putBuffer(frontKey, frontBuf, 'image/jpeg');
+    let backKey = null;
     if (backBuf) {
-      backPath = path.join(dir, 'back_' + sha(backBuf) + '.jpg');
-      fs.writeFileSync(backPath, backBuf);
+      backKey = `${KYC_PREFIX}/${citizen.id}/back_${sha(backBuf)}.jpg`;
+      await storage.putBuffer(backKey, backBuf, 'image/jpeg');
     }
+
+    // URL servida al cliente. En local mode = '/uploads/<key>', en S3 mode tambien
+    // empieza con '/uploads/' y el server intercepta para redirigir a signed URL.
+    const selfieUrl = '/uploads/' + selfieKey;
+    const frontUrl  = '/uploads/' + frontKey;
+    const backUrl   = backKey ? '/uploads/' + backKey : null;
 
     // Crear o reusar BiometricVerification
     const expectedName = ((citizen.full_name || '') + ' ' + (citizen.last_name || '')).trim();
@@ -86,23 +87,24 @@ router.post('/public-capture', publicCaptureLimiter, async (req, res) => {
         document_type: 'cedula',
         document_number: cedula,
         verification_status: 'PENDING',
-        selfie_url: '/uploads/biometric/' + citizen.id + '/' + path.basename(selfiePath),
-        ocr_photo_url: '/uploads/biometric/' + citizen.id + '/' + path.basename(frontPath)
+        selfie_url: selfieUrl,
+        ocr_photo_url: frontUrl
       });
     } else {
       await verification.update({
         verification_status: 'PENDING',
-        selfie_url: '/uploads/biometric/' + citizen.id + '/' + path.basename(selfiePath),
-        ocr_photo_url: '/uploads/biometric/' + citizen.id + '/' + path.basename(frontPath)
+        selfie_url: selfieUrl,
+        ocr_photo_url: frontUrl
       });
     }
 
-    // Registrar imagenes en document_images si el modelo existe
+    // Registrar imagenes en document_images si el modelo existe.
+    // file_path almacena el storage key (no un path de disco) para que sea portable.
     try {
       await DocumentImage.bulkCreate([
-        { verification_id: verification.id, image_type: 'selfie', file_path: selfiePath, file_hash: sha(selfieBuf) },
-        { verification_id: verification.id, image_type: 'cedula_front', file_path: frontPath, file_hash: sha(frontBuf) },
-        ...(backBuf ? [{ verification_id: verification.id, image_type: 'cedula_back', file_path: backPath, file_hash: sha(backBuf) }] : [])
+        { verification_id: verification.id, image_type: 'selfie', file_path: selfieKey, file_hash: sha(selfieBuf) },
+        { verification_id: verification.id, image_type: 'cedula_front', file_path: frontKey, file_hash: sha(frontBuf) },
+        ...(backBuf ? [{ verification_id: verification.id, image_type: 'cedula_back', file_path: backKey, file_hash: sha(backBuf) }] : [])
       ], { ignoreDuplicates: true });
     } catch (e) { /* ignore si modelo no compatible */ }
 

@@ -1,16 +1,8 @@
+/**
+ * Multer middleware - usa memoryStorage para que el buffer este disponible
+ * y luego services/storage.js lo escribe a disco local o a S3 segun config.
+ */
 const multer = require('multer');
-const path = require('path');
-const { v4: uuidv4 } = require('uuid');
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, process.env.UPLOAD_DIR || 'uploads');
-  },
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    cb(null, `${uuidv4()}${ext}`);
-  }
-});
 
 const fileFilter = (req, file, cb) => {
   const allowedTypes = [
@@ -29,10 +21,10 @@ const fileFilter = (req, file, cb) => {
 };
 
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   fileFilter,
   limits: {
-    fileSize: parseInt(process.env.MAX_FILE_SIZE) || 10 * 1024 * 1024 // 10MB
+    fileSize: parseInt(process.env.MAX_FILE_SIZE, 10) || 10 * 1024 * 1024
   }
 });
 

@@ -104,8 +104,11 @@ app.use(cors({
     // Permitir requests sin origin (curl, server-to-server, same-origin)
     if (!origin) return callback(null, true);
     if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
-    // Subdominios de railway.app permitidos (para previews/deploys)
-    if (/\.up\.railway\.app$/.test(new URL(origin).hostname)) return callback(null, true);
+    const host = (() => { try { return new URL(origin).hostname; } catch (_) { return ''; } })();
+    // Subdominios de railway.app permitidos (para previews/deploys, durante migracion)
+    if (/\.up\.railway\.app$/.test(host)) return callback(null, true);
+    // Subdominios de App Runner permitidos (formato <id>.<region>.awsapprunner.com)
+    if (/\.awsapprunner\.com$/.test(host)) return callback(null, true);
     console.warn('[cors] bloqueado origin:', origin);
     return callback(new Error('CORS: origen no permitido'), false);
   },
@@ -119,7 +122,26 @@ app.use(cors({
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// Uploads: en modo S3 (AWS_S3_BUCKET set) redirigimos a una signed URL temporal;
+// en modo local servimos del FS. Asi los URLs almacenados en DB ('/uploads/...')
+// son portables entre Railway y AWS.
+const storage = require('./services/storage');
+if (storage.isS3()) {
+  app.get('/uploads/*', async (req, res) => {
+    try {
+      const key = req.params[0];
+      if (!key || key.includes('..')) return res.status(400).send('Bad key');
+      const url = await storage.getServeUrl(key);
+      res.redirect(302, url);
+    } catch (e) {
+      console.error('[uploads-redirect]', e.message);
+      res.status(404).send('Not found');
+    }
+  });
+} else {
+  app.use('/uploads', express.static(path.join(__dirname, process.env.UPLOAD_DIR || 'uploads')));
+}
 
 // Rate limiting estricto en endpoints publicos sensibles (registro de afiliados, auth)
 // para frenar bots/scraping. Resto de endpoints siguen sin rate-limit explicito.
@@ -142,6 +164,21 @@ if (rateLimit) {
   });
   app.use('/api/auth/login', authLimiter);
 }
+
+// ============================================================
+// Health checks - ligero, sin DB, para load balancers (ALB/App Runner)
+// ============================================================
+app.get('/healthz', (req, res) => {
+  res.status(200).json({ status: 'ok', uptime: process.uptime() });
+});
+app.get('/readyz', async (req, res) => {
+  try {
+    await db.sequelize.authenticate();
+    res.status(200).json({ status: 'ready', db: 'ok' });
+  } catch (e) {
+    res.status(503).json({ status: 'not_ready', error: e.message });
+  }
+});
 
 // ============================================================
 // API Routes

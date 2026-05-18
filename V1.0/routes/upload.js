@@ -1,11 +1,23 @@
 const express = require('express');
 const router = express.Router();
 const path = require('path');
-const fs = require('fs');
+const { v4: uuidv4 } = require('uuid');
 const { authenticate } = require('../middleware/auth');
 const upload = require('../middleware/upload');
+const storage = require('../services/storage');
 
-const UPLOAD_DIR = process.env.UPLOAD_DIR || 'uploads';
+// Construye un object key unico preservando la extension del archivo original
+function buildKey(originalName) {
+  const ext = path.extname(originalName || '').toLowerCase().slice(0, 8);
+  return `${uuidv4()}${ext}`;
+}
+
+function absoluteUrl(req, relativeUrl) {
+  // En S3 mode preferimos URL relativa porque el servidor redirige a signed URL,
+  // pero algunos clientes esperan absoluto. Mantenemos compat con la API previa.
+  if (/^https?:\/\//i.test(relativeUrl)) return relativeUrl;
+  return `${req.protocol}://${req.get('host')}${relativeUrl}`;
+}
 
 // All routes require authentication
 router.use(authenticate);
@@ -25,23 +37,21 @@ router.post('/image', (req, res) => {
         return res.status(400).json({ error: 'No se proporciono ninguna imagen' });
       }
 
-      // Validate it's actually an image
       const allowedImageTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
       if (!allowedImageTypes.includes(req.file.mimetype)) {
-        // Remove uploaded file
-        fs.unlinkSync(req.file.path);
         return res.status(400).json({ error: 'Solo se permiten archivos de imagen (JPEG, PNG, GIF, WebP)' });
       }
 
-      const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
+      const key = buildKey(req.file.originalname);
+      const { url } = await storage.putBuffer(key, req.file.buffer, req.file.mimetype);
 
       res.status(201).json({
         message: 'Imagen subida exitosamente',
         data: {
-          filename: req.file.filename,
+          filename: key,
           originalName: req.file.originalname,
-          path: req.file.path,
-          url: fileUrl,
+          path: url,
+          url: absoluteUrl(req, url),
           size: req.file.size,
           mimetype: req.file.mimetype
         }
@@ -79,8 +89,6 @@ router.post('/images', (req, res) => {
         if (allowedImageTypes.includes(file.mimetype)) {
           validFiles.push(file);
         } else {
-          // Remove invalid file
-          fs.unlinkSync(file.path);
           invalidFiles.push(file.originalname);
         }
       }
@@ -89,20 +97,24 @@ router.post('/images', (req, res) => {
         return res.status(400).json({ error: 'Ninguno de los archivos es una imagen valida' });
       }
 
-      const files = validFiles.map(file => ({
-        filename: file.filename,
-        originalName: file.originalname,
-        path: file.path,
-        url: `${req.protocol}://${req.get('host')}/uploads/${file.filename}`,
-        size: file.size,
-        mimetype: file.mimetype
-      }));
+      const files = [];
+      for (const file of validFiles) {
+        const key = buildKey(file.originalname);
+        const { url } = await storage.putBuffer(key, file.buffer, file.mimetype);
+        files.push({
+          filename: key,
+          originalName: file.originalname,
+          path: url,
+          url: absoluteUrl(req, url),
+          size: file.size,
+          mimetype: file.mimetype
+        });
+      }
 
       const response = {
-        message: `${validFiles.length} imagen(es) subida(s) exitosamente`,
+        message: `${files.length} imagen(es) subida(s) exitosamente`,
         data: files
       };
-
       if (invalidFiles.length > 0) {
         response.warnings = `Archivos no validos descartados: ${invalidFiles.join(', ')}`;
       }
@@ -138,19 +150,19 @@ router.post('/document', (req, res) => {
       ];
 
       if (!allowedDocTypes.includes(req.file.mimetype)) {
-        fs.unlinkSync(req.file.path);
         return res.status(400).json({ error: 'Solo se permiten documentos PDF, Excel o CSV' });
       }
 
-      const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
+      const key = buildKey(req.file.originalname);
+      const { url } = await storage.putBuffer(key, req.file.buffer, req.file.mimetype);
 
       res.status(201).json({
         message: 'Documento subido exitosamente',
         data: {
-          filename: req.file.filename,
+          filename: key,
           originalName: req.file.originalname,
-          path: req.file.path,
-          url: fileUrl,
+          path: url,
+          url: absoluteUrl(req, url),
           size: req.file.size,
           mimetype: req.file.mimetype
         }
@@ -162,22 +174,23 @@ router.post('/document', (req, res) => {
   });
 });
 
-// GET /file/:filename - Serve uploaded file
+// GET /file/:filename - Obtiene una URL servible (redirect a signed URL en S3, o stream local)
 router.get('/file/:filename', async (req, res) => {
   try {
     const filename = req.params.filename;
-
-    // Prevent path traversal
     if (filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
       return res.status(400).json({ error: 'Nombre de archivo no valido' });
     }
-
-    const filePath = path.resolve(UPLOAD_DIR, filename);
-
+    const url = await storage.getServeUrl(filename);
+    if (/^https?:\/\//i.test(url)) {
+      return res.redirect(302, url);
+    }
+    // Local mode: servir desde disco
+    const fs = require('fs');
+    const filePath = storage.localPath(filename);
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({ error: 'Archivo no encontrado' });
     }
-
     res.sendFile(filePath);
   } catch (err) {
     console.error('Error al servir archivo:', err);
@@ -185,24 +198,14 @@ router.get('/file/:filename', async (req, res) => {
   }
 });
 
-// DELETE /file/:filename - Delete uploaded file
+// DELETE /file/:filename
 router.delete('/file/:filename', async (req, res) => {
   try {
     const filename = req.params.filename;
-
-    // Prevent path traversal
     if (filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
       return res.status(400).json({ error: 'Nombre de archivo no valido' });
     }
-
-    const filePath = path.resolve(UPLOAD_DIR, filename);
-
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ error: 'Archivo no encontrado' });
-    }
-
-    fs.unlinkSync(filePath);
-
+    await storage.deleteObject(filename);
     res.json({ message: 'Archivo eliminado exitosamente' });
   } catch (err) {
     console.error('Error al eliminar archivo:', err);
