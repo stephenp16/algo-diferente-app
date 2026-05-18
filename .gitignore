@@ -134,3 +134,18 @@ apps/mobile/www/
 # Workspace local
 # =====================================================
 .claude/settings.local.json
+
+# --- Terraform (infra/aws) ---
+.terraform/
+.terraform.lock.hcl
+terraform.tfvars
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc

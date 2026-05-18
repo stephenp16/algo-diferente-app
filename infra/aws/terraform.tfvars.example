@@ -1,0 +1,59 @@
+# ============================================================
+# terraform.tfvars - copialo a `terraform.tfvars` y completa los secretos.
+# NUNCA commitees terraform.tfvars al repo (esta en .gitignore via infra/aws/.gitignore).
+#
+# Para generar secrets aleatorios:
+#   node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+# ============================================================
+
+region        = "us-east-1"
+environment   = "prod"
+domain_name   = "algodiferente.do"
+
+# GitHub repo (formato org/repo) - usado para OIDC trust en CI/CD
+github_repo = "stephenp16/algo-diferente-app"
+
+# Branches autorizadas a hacer deploy via GitHub Actions
+github_actions_branches = ["main"]
+
+# Si la zona DNS ya existe en Route 53, cambia a false y la importamos
+manage_dns_zone = true
+
+# --- App Runner sizing ---
+v1_cpu          = "1024"
+v1_memory       = "2048"
+v1_min_size     = 1
+v1_max_size     = 5
+
+padron_cpu      = "512"
+padron_memory   = "1024"
+padron_min_size = 1
+padron_max_size = 3
+
+# --- DBs (defaults razonables; cambia solo si tienes razon especifica) ---
+# postgres_allocated_storage_gb = 50  # subi esto si el padron es grande (~6M filas)
+
+# ============================================================
+# SECRETOS - generar antes de apply
+# ============================================================
+
+# 64 hex chars cada uno (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)
+jwt_secret          = "REPLACE_WITH_RANDOM_64_HEX_CHARS"
+jwt_refresh_secret  = "REPLACE_WITH_RANDOM_64_HEX_CHARS_DIFFERENT"
+audit_cedula_pepper = "REPLACE_WITH_RANDOM_64_HEX_CHARS"
+padron_master_secret = "REPLACE_WITH_RANDOM_64_HEX_CHARS"
+
+# Anthropic Claude API key
+anthropic_api_key = "sk-ant-..."
+
+# Google Maps (opcional - si no usas, dejar empty)
+google_maps_api_key = ""
+
+# Email/SMS (opcionales)
+smtp_host      = ""
+smtp_user      = ""
+smtp_password  = ""
+
+twilio_account_sid  = ""
+twilio_auth_token   = ""
+twilio_phone_number = ""
