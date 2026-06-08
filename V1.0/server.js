@@ -26,6 +26,7 @@ const reportRoutes = require('./routes/reports');
 const institutionRoutes = require('./routes/institutions');
 const partnerRoutes = require('./routes/partners');
 const landingPageRoutes = require('./routes/landingPages');
+const registrationReviewRoutes = require('./routes/registrationReview');
 const analyticsRoutes = require('./routes/analytics');
 const biometricRoutes = require('./routes/biometric');
 const socialRoutes = require('./routes/social');
@@ -106,8 +107,13 @@ app.use(cors({
     if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
     // Subdominios de railway.app permitidos (para previews/deploys)
     if (/\.up\.railway\.app$/.test(new URL(origin).hostname)) return callback(null, true);
-    console.warn('[cors] bloqueado origin:', origin);
-    return callback(new Error('CORS: origen no permitido'), false);
+    // No lanzamos Error aqui: hacerlo devolvia 500 y bloqueaba el CORS-por-landing del
+    // landing externo ANTES de que corriera middleware/landingCors. Con callback(null,false)
+    // la peticion pasa el gate global SIN cabecera ACAO; cada ruta publica de landing valida
+    // su propio origen via landingCors (403 si no esta permitido). Los endpoints con auth
+    // siguen protegidos por el Bearer token (no por CORS).
+    console.warn('[cors] origin no global (se delega a landingCors si aplica):', origin);
+    return callback(null, false);
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -153,6 +159,7 @@ app.use('/api/reports', reportRoutes);
 app.use('/api/institutions', institutionRoutes);
 app.use('/api/partners', partnerRoutes);
 app.use('/api/landing-pages', landingPageRoutes);
+app.use('/api/registrations', registrationReviewRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/biometric', biometricRoutes);
 app.use('/api/social', socialRoutes);
@@ -347,6 +354,45 @@ const startServer = async () => {
     await safeAlter(
       "ALTER TABLE landing_pages ADD COLUMN external_url VARCHAR(2048) NULL",
       'landing_pages.external_url'
+    );
+
+    // Landing externo: mapeo de campos + CORS por-landing
+    await safeAlter(
+      "ALTER TABLE landing_pages ADD COLUMN field_mapping JSON NULL",
+      'landing_pages.field_mapping'
+    );
+    await safeAlter(
+      "ALTER TABLE landing_pages ADD COLUMN allowed_origins JSON NULL",
+      'landing_pages.allowed_origins'
+    );
+    // Verificacion de registro (no-padron por imagen + OCR)
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN verification_status ENUM('verificado_padron','pendiente_revision','aprobado','rechazado') NULL",
+      'citizens.verification_status'
+    );
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN cedula_front_url VARCHAR(500) NULL",
+      'citizens.cedula_front_url'
+    );
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN cedula_back_url VARCHAR(500) NULL",
+      'citizens.cedula_back_url'
+    );
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN ocr_data JSON NULL",
+      'citizens.ocr_data'
+    );
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN reviewed_by CHAR(36) NULL",
+      'citizens.reviewed_by'
+    );
+    await safeAlter(
+      "ALTER TABLE citizens ADD COLUMN reviewed_at DATETIME NULL",
+      'citizens.reviewed_at'
+    );
+    await safeAlter(
+      "CREATE INDEX idx_citizens_verification_status ON citizens (verification_status)",
+      'idx citizens.verification_status'
     );
 
     // Indices (despues de las columnas)

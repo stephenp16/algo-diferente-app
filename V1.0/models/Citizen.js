@@ -147,6 +147,38 @@ module.exports = (sequelize, DataTypes) => {
     completion_status: {
       type: DataTypes.ENUM('PENDING', 'COMPLETE'),
       defaultValue: 'PENDING'
+    },
+    // === Verificacion de registro (landing externo / no-padron) ===
+    // verificado_padron: cedula hallada en el padron (auto-confirmado)
+    // pendiente_revision: no estaba en padron -> capturada por imagen + OCR, espera admin
+    // aprobado / rechazado: resuelto por un admin autorizado
+    verification_status: {
+      type: DataTypes.ENUM('verificado_padron', 'pendiente_revision', 'aprobado', 'rechazado'),
+      allowNull: true,
+      defaultValue: null
+    },
+    // Fotos de cedula (S3 privado) cuando el registro entra por imagen
+    cedula_front_url: {
+      type: DataTypes.STRING(500),
+      allowNull: true
+    },
+    cedula_back_url: {
+      type: DataTypes.STRING(500),
+      allowNull: true
+    },
+    // Extraccion cruda del OCR (Textract) de la imagen de cedula
+    ocr_data: {
+      type: DataTypes.JSON,
+      allowNull: true
+    },
+    // Auditoria de la revision del admin
+    reviewed_by: {
+      type: DataTypes.CHAR(36),
+      allowNull: true
+    },
+    reviewed_at: {
+      type: DataTypes.DATE,
+      allowNull: true
     }
   }, {
     tableName: 'citizens',
@@ -162,7 +194,8 @@ module.exports = (sequelize, DataTypes) => {
       { fields: ['source_partner_id'] },
       { fields: ['source_landing_id'] },
       { fields: ['completion_status'] },
-      { fields: ['completeness_percent'] }
+      { fields: ['completeness_percent'] },
+      { fields: ['verification_status'] }
     ],
     hooks: {
       beforeSave: (citizen) => {

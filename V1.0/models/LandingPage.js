@@ -83,6 +83,22 @@ module.exports = (sequelize, DataTypes) => {
     external_url: {
       type: DataTypes.STRING(2048),
       allowNull: true
+    },
+    // Landing externo con mapeo de campos. Define que campos del form externo
+    // ESCRIBEN al sistema y cuales PRESENTAN datos de consulta en el landing.
+    // Formato: { write: [{system_field, external_name, required}],
+    //            present: [{source, target}] }   (ver DISENO_LANDING_EXTERNO.md)
+    field_mapping: {
+      type: DataTypes.JSON,
+      allowNull: true,
+      defaultValue: null
+    },
+    // Dominios externos permitidos para CORS por-landing (array de origins exactos,
+    // ej: ["https://mi-landing.webflow.io"]). Sin esto el snippet no puede llamar al API.
+    allowed_origins: {
+      type: DataTypes.JSON,
+      allowNull: true,
+      defaultValue: null
     }
   }, {
     tableName: 'landing_pages',

@@ -1,10 +1,58 @@
 const express = require('express');
 const router = express.Router();
+const multer = require('multer');
+const rateLimit = require('express-rate-limit');
 const { LandingPage, Partner, Citizen, sequelize } = require('../models');
 const { authenticate } = require('../middleware/auth');
 const { validateCedula } = require('../utils/cedula');
 const { slugify, paginate, buildPaginationMeta } = require('../utils/helpers');
 const { Op } = require('sequelize');
+const landingCors = require('../middleware/landingCors');
+const padronClient = require('../services/padronClient');
+const imageStorage = require('../services/imageStorage');
+const kyc = require('../services/kyc');
+
+// Multer en memoria para las fotos de cedula (no toca disco; los buffers van a S3 + OCR).
+const cedulaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024 }, // 8MB por imagen
+  fileFilter: (req, file, cb) => {
+    const ok = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(file.mimetype);
+    cb(ok ? null : new Error('Solo se permiten imagenes JPG/PNG/WEBP'), ok);
+  }
+}).fields([{ name: 'cedula_front', maxCount: 1 }, { name: 'cedula_back', maxCount: 1 }]);
+
+// Rate limit para los endpoints publicos del landing (anti-enumeracion del padron).
+const landingPublicLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: parseInt(process.env.LANDING_PUBLIC_RATE || '20', 10),
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Demasiadas peticiones, espera un momento' }
+});
+
+// Aplica el mapeo write[] (nombre externo -> campo del sistema). Sin mapeo, usa los
+// nombres del sistema directamente. 'additional:<clave>' va a additional_data.
+function applyWriteMapping(mapping, body) {
+  const out = { additional_data: {} };
+  const writes = (mapping && Array.isArray(mapping.write)) ? mapping.write : [];
+  const setField = (sysField, val) => {
+    if (val === undefined || val === null) return;
+    if (sysField.startsWith('additional:')) out.additional_data[sysField.slice(11)] = val;
+    else out[sysField] = val;
+  };
+  if (writes.length) {
+    for (const w of writes) {
+      if (!w || !w.system_field) continue;
+      const val = body[w.external_name] !== undefined ? body[w.external_name] : body[w.system_field];
+      setField(w.system_field, val);
+    }
+  } else {
+    ['cedula', 'full_name', 'last_name', 'email', 'phone', 'province', 'birth_date', 'gender']
+      .forEach((f) => setField(f, body[f]));
+  }
+  return out;
+}
 
 // GET / - Listar landing pages con paginacion y filtros
 router.get('/', authenticate, async (req, res) => {
@@ -90,7 +138,7 @@ router.post('/', authenticate, async (req, res) => {
       title, description, partner_id, logo_url, primary_color,
       secondary_color, background_url, welcome_text, additional_questions,
       requires_email, phone_required, location_required,
-      landing_type, custom_html, external_url
+      landing_type, custom_html, external_url, field_mapping, allowed_origins
     } = req.body;
 
     if (!title || !partner_id) {
@@ -138,7 +186,9 @@ router.post('/', authenticate, async (req, res) => {
       location_required,
       landing_type: landing_type || 'template',
       custom_html: landing_type === 'custom_html' ? custom_html : null,
-      external_url: landing_type === 'external_url' ? external_url : null
+      external_url: landing_type === 'external_url' ? external_url : null,
+      field_mapping: field_mapping || null,
+      allowed_origins: allowed_origins || null
     });
 
     res.status(201).json({
@@ -167,7 +217,7 @@ router.put('/:id', authenticate, async (req, res) => {
       title, description, logo_url, primary_color, secondary_color,
       background_url, welcome_text, additional_questions, active,
       requires_email, phone_required, location_required,
-      landing_type, custom_html, external_url
+      landing_type, custom_html, external_url, field_mapping, allowed_origins
     } = req.body;
 
     // Si cambia el titulo, regenerar slug
@@ -183,6 +233,8 @@ router.put('/:id', authenticate, async (req, res) => {
       updateData.custom_html = landing_type === 'custom_html' ? custom_html : null;
       updateData.external_url = landing_type === 'external_url' ? external_url : null;
     }
+    if (field_mapping !== undefined) updateData.field_mapping = field_mapping;
+    if (allowed_origins !== undefined) updateData.allowed_origins = allowed_origins;
 
     if (title && title !== landingPage.title) {
       let newSlug = slugify(title);
@@ -224,92 +276,170 @@ router.delete('/:id', authenticate, async (req, res) => {
   }
 });
 
-// POST /:slug/register - Registrar ciudadano via landing page (PUBLICO)
-router.post('/:slug/register', async (req, res) => {
+// GET /:slug/config - Config publica para el snippet del landing externo (PUBLICO, CORS).
+router.get('/:slug/config', landingCors, (req, res) => {
+  const l = req.landing;
+  res.json({
+    slug: l.slug,
+    title: l.title,
+    landing_type: l.landing_type,
+    field_mapping: l.field_mapping || { write: [], present: [] },
+    branding: { primary_color: l.primary_color, secondary_color: l.secondary_color, logo_url: l.logo_url },
+    // Obligatorios siempre, por requerimiento de negocio:
+    required_fields: ['cedula', 'phone', 'email']
+  });
+});
+
+// GET /:slug/lookup?cedula= - PRESENTA datos de consulta (padron minimo + estado).
+router.get('/:slug/lookup', landingCors, landingPublicLimiter, async (req, res) => {
+  const cedula = String(req.query.cedula || '').replace(/\D/g, '');
+  if (cedula.length !== 11) {
+    return res.status(400).json({ error: 'Error. Cantidad de numeros incompletos.' });
+  }
+
+  // Estado de registro
+  const existing = await Citizen.findOne({ where: { cedula }, attributes: ['id'] });
+  const registered = Boolean(existing);
+
+  // Consulta padron (minimo: solo confirmar nombre; sin colegio/direccion por privacidad).
+  let found = false;
+  let full_name = null;
   try {
-    const { slug } = req.params;
-    const { cedula, full_name, last_name, email, phone, province, birth_date, gender, additional_data } = req.body;
+    const c = await padronClient.getCitizen(cedula);
+    found = true;
+    full_name = ((c.first_name || c.firstName || '') + ' ' + (c.last_name || c.lastName || '')).trim() || null;
+  } catch (e) {
+    if (e.code === 'PADRON_NOT_CONFIGURED') {
+      return res.status(503).json({ error: 'PADRON_UNAVAILABLE', message: 'Padron no disponible' });
+    }
+    // NotFound u otros -> found queda false (se pedira imagen)
+  }
 
-    const landingPage = await LandingPage.findOne({
-      where: { slug, active: true },
-      include: [{ model: Partner, attributes: ['id', 'company_name'] }]
-    });
+  res.json({ found, registered, full_name, requires_image: !found });
+});
 
-    if (!landingPage) {
-      return res.status(404).json({ error: 'Landing page no encontrada o inactiva' });
+// POST /:slug/register - Registrar ciudadano via landing (PUBLICO, CORS).
+// Dos caminos:
+//   - cedula EN el padron -> JSON, verification_status='verificado_padron'
+//   - NO en el padron     -> multipart (cedula_front + cedula_back) -> S3 + OCR -> 'pendiente_revision'
+router.post('/:slug/register', landingCors, landingPublicLimiter, cedulaUpload, async (req, res) => {
+  try {
+    const landing = req.landing;
+    const mapped = applyWriteMapping(landing.field_mapping, req.body || {});
+
+    const cedula = String(mapped.cedula || '').replace(/\D/g, '');
+    const phone = mapped.phone;
+    const email = mapped.email;
+
+    // 1) Validacion: cantidad de digitos
+    if (cedula.length !== 11) {
+      return res.status(400).json({ error: 'Error. Cantidad de numeros incompletos.' });
+    }
+    // 2) Obligatorios de negocio: cedula, telefono, correo
+    if (!phone || !email) {
+      return res.status(400).json({ error: 'Telefono y correo electronico son obligatorios' });
+    }
+    // 3) Ya registrada?
+    const existing = await Citizen.findOne({ where: { cedula } });
+    if (existing) {
+      return res.status(409).json({ error: 'Esta cedula ya se encuentra registrada' });
     }
 
-    // Validar cedula
-    if (!cedula || !full_name || !last_name) {
-      return res.status(400).json({ error: 'Cedula, nombre y apellido son requeridos' });
+    // 4) Consulta autoritativa al padron
+    let padron = null;
+    try {
+      padron = await padronClient.getCitizen(cedula);
+    } catch (e) {
+      if (e.code === 'PADRON_NOT_CONFIGURED') {
+        return res.status(503).json({ error: 'PADRON_UNAVAILABLE', message: 'Padron no disponible, intenta luego' });
+      }
+      padron = null; // no encontrada -> camino de imagen
     }
 
-    const cedulaValidation = validateCedula(cedula);
-    if (!cedulaValidation.valid) {
-      return res.status(400).json({ error: cedulaValidation.error });
-    }
+    const base = {
+      cedula,
+      email,
+      phone,
+      province: mapped.province || (padron && padron.province && (padron.province.name || padron.province)) || null,
+      additional_data: mapped.additional_data || {},
+      registration_source: 'partner_landing',
+      source_landing_id: landing.id,
+      source_landing_slug: landing.slug,
+      source_partner_id: landing.partner_id,
+      registration_ip: req.ip,
+      data_consent: true,
+      consent_date: new Date()
+    };
 
-    if (landingPage.requires_email && !email) {
-      return res.status(400).json({ error: 'El email es requerido para esta landing page' });
-    }
-
-    if (landingPage.phone_required && !phone) {
-      return res.status(400).json({ error: 'El telefono es requerido para esta landing page' });
-    }
-
-    // Verificar si el ciudadano ya existe
-    let citizen = await Citizen.findOne({ where: { cedula: cedula.replace(/[-\s]/g, '') } });
-
-    if (citizen) {
-      // Actualizar datos si ya existe (mantener el origen del PRIMER registro)
-      await citizen.update({
-        email: email || citizen.email,
-        phone: phone || citizen.phone,
-        province: province || citizen.province,
-        additional_data: { ...citizen.additional_data, ...additional_data }
+    let citizen;
+    if (padron) {
+      // ---- Camino verificado por padron ----
+      citizen = await Citizen.create({
+        ...base,
+        full_name: padron.first_name || padron.firstName || mapped.full_name || 'Ciudadano',
+        last_name: padron.last_name || padron.lastName || mapped.last_name || '',
+        birth_date: padron.birth_date || padron.birthDate || mapped.birth_date || null,
+        gender: padron.sex_type || padron.gender || mapped.gender || null,
+        verification_status: 'verificado_padron'
       });
     } else {
-      // Origen rastreable: tracking explicito de landing + partner para exportacion
+      // ---- Camino no-padron: requiere foto frontal + trasera ----
+      const front = req.files && req.files.cedula_front && req.files.cedula_front[0];
+      const back = req.files && req.files.cedula_back && req.files.cedula_back[0];
+      if (!front || !back) {
+        return res.status(422).json({
+          error: 'CEDULA_IMAGE_REQUIRED',
+          message: 'La cedula no aparece en el padron. Sube una foto frontal y trasera de la cedula.'
+        });
+      }
+      if (!imageStorage.isEnabled()) {
+        return res.status(503).json({ error: 'STORAGE_UNAVAILABLE', message: 'Almacenamiento de imagenes no disponible' });
+      }
+
+      const prefix = `cedulas/${landing.slug}`;
+      const frontKey = await imageStorage.putImage(front.buffer, front.mimetype, prefix, 'front');
+      const backKey = await imageStorage.putImage(back.buffer, back.mimetype, prefix, 'back');
+
+      // OCR best-effort (Textract). El registro queda PENDIENTE igual; el admin confirma/corrige.
+      let ocr = null;
+      try {
+        ocr = await kyc.ocrCedula(front.buffer);
+      } catch (e) {
+        ocr = { error: e.message };
+      }
+
       citizen = await Citizen.create({
-        cedula: cedula.replace(/[-\s]/g, ''),
-        full_name,
-        last_name,
-        email,
-        phone,
-        province,
-        birth_date,
-        gender,
-        additional_data,
-        registration_source: 'partner_landing',
-        source_landing_id: landingPage.id,
-        source_landing_slug: landingPage.slug,
-        source_partner_id: landingPage.partner_id,
-        registration_ip: req.ip,
-        data_consent: true,
-        consent_date: new Date()
+        ...base,
+        full_name: (ocr && ocr.firstName) || mapped.full_name || 'PENDIENTE',
+        last_name: (ocr && ocr.lastName) || mapped.last_name || 'REVISION',
+        birth_date: (ocr && ocr.birthDate) || mapped.birth_date || null,
+        gender: (ocr && ocr.gender) || mapped.gender || null,
+        verification_status: 'pendiente_revision',
+        cedula_front_url: frontKey,
+        cedula_back_url: backKey,
+        ocr_data: ocr
       });
     }
 
-    // Incrementar total_registrations y recalcular conversion_rate
-    await landingPage.increment('total_registrations');
-    await landingPage.reload();
-
-    const conversionRate = landingPage.total_visits > 0
-      ? ((landingPage.total_registrations / landingPage.total_visits) * 100).toFixed(2)
+    await landing.increment('total_registrations');
+    await landing.reload();
+    const conversionRate = landing.total_visits > 0
+      ? ((landing.total_registrations / landing.total_visits) * 100).toFixed(2)
       : 0;
+    await landing.update({ conversion_rate: conversionRate });
 
-    await landingPage.update({ conversion_rate: conversionRate });
-
-    res.status(201).json({
-      message: 'Registro exitoso',
-      data: { citizen_id: citizen.id }
+    return res.status(201).json({
+      message: padron
+        ? 'Registro exitoso'
+        : 'Registro recibido. Pendiente de validacion por un administrador.',
+      data: { citizen_id: citizen.id, verification_status: citizen.verification_status }
     });
   } catch (err) {
-    console.error('Error al registrar ciudadano:', err);
+    console.error('Error al registrar ciudadano (landing):', err);
     if (err.name === 'SequelizeUniqueConstraintError') {
       return res.status(409).json({ error: 'Esta cedula o email ya se encuentra registrado' });
     }
-    res.status(500).json({ error: 'Error al procesar el registro' });
+    return res.status(500).json({ error: 'Error al procesar el registro' });
   }
 });
 

@@ -382,6 +382,7 @@ textarea.form-control { resize:vertical; min-height:80px; }
       <div class="nav-item" data-route="#/institutions"><i class="fas fa-building-columns"></i>Instituciones</div>
       <div class="nav-item" data-route="#/partners"><i class="fas fa-handshake"></i>Aliados</div>
       <div class="nav-item" data-route="#/landing-pages"><i class="fas fa-pager"></i>Landing Pages</div>
+      <div class="nav-item" data-route="#/pendientes"><i class="fas fa-user-clock"></i>Validacion pendiente</div>
       <div class="nav-item" data-route="#/mobilizations"><i class="fas fa-people-group"></i>Movilizaciones</div>
       <div class="nav-section">Herramientas</div>
       <div class="nav-item" data-route="#/analytics"><i class="fas fa-chart-line"></i>Analiticas</div>
@@ -674,6 +675,7 @@ function handleRoute() {
     'institutions': renderInstitutions,
     'partners': renderPartners,
     'landing-pages': renderLandingPages,
+    'pendientes': renderPendingReview,
     'mobilizations': renderMobilizations,
     'members': renderMembers,
     'analytics': renderAnalytics,
@@ -3157,6 +3159,95 @@ function openPartnerModal(item) {
 /* ===================== LANDING PAGES ===================== */
 let landingsData = [];
 
+// ===== Validacion pendiente (registros por imagen / no-padron) =====
+var pendingData = [];
+function renderPendingReview(el) {
+  el.innerHTML =
+    '<div class="toolbar">' +
+      '<span class="toolbar-title">Validacion pendiente</span>' +
+      '<button class="btn btn-secondary" onclick="loadPending()"><i class="fas fa-rotate"></i> Refrescar</button>' +
+    '</div>' +
+    '<div class="card"><div id="pending-table"></div></div>';
+  loadPending();
+}
+async function loadPending() {
+  try {
+    const res = await api('/registrations?limit=100');
+    pendingData = res.data || [];
+  } catch(e) {
+    apiErrorHandler(e, 'No se pudieron cargar los pendientes');
+    pendingData = [];
+  }
+  const tbl = document.getElementById('pending-table');
+  if (!tbl) return;
+  if (!pendingData.length) {
+    tbl.innerHTML = '<div style="padding:2rem;text-align:center;color:var(--gray-500);">No hay registros pendientes de validacion.</div>';
+    return;
+  }
+  tbl.innerHTML = createTable(
+    [
+      {key:'cedula', label:'Cedula'},
+      {key:'full_name', label:'Nombre (OCR)'},
+      {key:'last_name', label:'Apellido (OCR)'},
+      {key:'phone', label:'Telefono'},
+      {key:'email', label:'Correo'},
+      {key:'created_at', label:'Recibido', type:'date'},
+    ],
+    pendingData,
+    [ {key:'review',label:'Revisar',icon:'eye'} ]
+  );
+  tbl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const item = pendingData[parseInt(btn.dataset.idx)];
+    if (btn.dataset.action === 'review') openPendingReview(item);
+  });
+}
+async function openPendingReview(item) {
+  let imgs = { front:null, back:null };
+  try { imgs = await api('/registrations/' + item.id + '/images'); } catch(e) {}
+  const fld = (id,label,val) => '<div class="form-group"><label>'+label+'</label><input class="form-control" id="'+id+'" value="'+esc(val||'')+'"></div>';
+  const imgBox = (url,label) => '<div style="flex:1;min-width:200px;"><small style="color:var(--gray-500);display:block;margin-bottom:.25rem;">'+label+'</small>' +
+    (url ? '<a href="'+esc(url)+'" target="_blank"><img src="'+esc(url)+'" style="width:100%;border-radius:8px;border:1px solid var(--gray-200);"></a>'
+         : '<div style="padding:1rem;background:var(--gray-100);border-radius:8px;text-align:center;color:var(--gray-500);">Sin imagen</div>') +
+    '</div>';
+  const html =
+    '<div style="display:flex;gap:.75rem;flex-wrap:wrap;margin-bottom:1rem;">' + imgBox(imgs.front,'Frontal') + imgBox(imgs.back,'Trasera') + '</div>' +
+    '<p style="font-size:.8rem;color:var(--gray-500);">Datos transcritos por OCR. Verifica contra la imagen y corrige si hace falta.</p>' +
+    '<div class="form-group"><label>Cedula</label><input class="form-control" value="'+esc(item.cedula||'')+'" disabled></div>' +
+    '<div class="form-row">' + fld('pr-name','Nombre',item.full_name) + fld('pr-last','Apellido',item.last_name) + '</div>' +
+    '<div class="form-row">' + fld('pr-birth','Fecha nacimiento',item.birth_date) + fld('pr-gender','Genero',item.gender) + '</div>' +
+    '<div class="form-row">' + fld('pr-phone','Telefono',item.phone) + fld('pr-email','Correo',item.email) + '</div>' +
+    fld('pr-province','Provincia',item.province) +
+    '<div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:1rem;">' +
+      '<button class="btn btn-danger" onclick="pendingReject(\''+esc(item.id)+'\')"><i class="fas fa-xmark"></i> Rechazar</button>' +
+      '<button class="btn btn-primary" onclick="pendingApprove(\''+esc(item.id)+'\')"><i class="fas fa-check"></i> Aprobar</button>' +
+    '</div>';
+  showModal('Revisar registro pendiente', html);
+}
+async function pendingApprove(id) {
+  const g = elId => (document.getElementById(elId) || {}).value;
+  try {
+    await api('/registrations/' + id + '/approve', { method:'POST', body: JSON.stringify({
+      full_name: g('pr-name'), last_name: g('pr-last'),
+      birth_date: g('pr-birth') || null, gender: g('pr-gender') || null,
+      province: g('pr-province') || null, phone: g('pr-phone'), email: g('pr-email')
+    })});
+    showToast('Registro aprobado','success');
+    closeModal();
+    loadPending();
+  } catch(e) { apiErrorHandler(e, 'No se pudo aprobar el registro'); }
+}
+async function pendingReject(id) {
+  if (!confirm('Rechazar este registro? Quedara inactivo.')) return;
+  try {
+    await api('/registrations/' + id + '/reject', { method:'POST', body: JSON.stringify({ reason: 'Rechazado en revision manual' }) });
+    showToast('Registro rechazado','success');
+    closeModal();
+    loadPending();
+  } catch(e) { apiErrorHandler(e, 'No se pudo rechazar el registro'); }
+}
+
 function renderLandingPages(el) {
   el.innerHTML =
     '<div class="toolbar">' +
@@ -3340,12 +3431,33 @@ async function openLandingModal(item) {
       '</div>' +
     '</div>' +
 
-    // Modo EXTERNAL URL - solo URL
+    // Modo EXTERNAL URL - mapeo de campos + CORS + snippet
     '<div id="lp-external-url-block" style="display:' + (curType==='external_url'?'block':'none') + ';">' +
       '<div class="form-group">' +
         '<label>URL externa <span style="color:var(--danger)">*</span></label>' +
         '<input class="form-control" id="lp-external-url" type="url" value="' + esc(v.external_url||'') + '" placeholder="https://mi-landing-en-webflow.com">' +
-        '<small style="font-size:.7rem;color:var(--gray-500);">Cuando alguien visite /landing/' + esc(v.slug||'mi-landing') + ' sera redirigido a esta URL. La landing externa debera enviar los registros al endpoint POST /api/landing-pages/{slug}/register usando AJAX/fetch.</small>' +
+        '<small style="font-size:.7rem;color:var(--gray-500);">La landing vive en este URL. Pega el snippet de abajo en ella para conectar el formulario con el sistema.</small>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label>Dominios permitidos (CORS) <span style="color:var(--danger)">*</span></label>' +
+        '<textarea class="form-control" id="lp-allowed-origins" rows="2" placeholder="https://mi-landing.webflow.io">' + esc(((v.allowed_origins)||[]).join('\n')) + '</textarea>' +
+        '<small style="font-size:.7rem;color:var(--gray-500);">Un dominio por linea. Son los origenes desde donde el snippet puede llamar al API.</small>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label>Snippet para pegar en tu landing</label>' +
+        '<textarea readonly rows="2" class="form-control" onclick="this.select()" style="font-family:monospace;font-size:.7rem;">&lt;script src="' + window.location.origin + '/landing-connect.js" data-landing="' + esc(v.slug||'mi-landing') + '"&gt;&lt;/script&gt;</textarea>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label style="font-weight:600;">Campos que ESCRIBEN al sistema</label>' +
+        '<small style="display:block;font-size:.7rem;color:var(--gray-500);margin-bottom:.3rem;">Mapea cada campo del form externo a un campo del sistema. Cedula, telefono y correo son obligatorios.</small>' +
+        '<div id="lp-write-rows">' + lpInitialWriteRows(v.field_mapping) + '</div>' +
+        '<button type="button" class="btn btn-sm btn-secondary" style="margin-top:.3rem;" onclick="lpAddWriteRow()"><i class="fas fa-plus"></i> Campo</button>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label style="font-weight:600;">Datos que se PRESENTAN en el landing</label>' +
+        '<small style="display:block;font-size:.7rem;color:var(--gray-500);margin-bottom:.3rem;">Inyecta un dato consultado (ej. nombre del padron) en un elemento del landing via su selector CSS.</small>' +
+        '<div id="lp-present-rows">' + lpInitialPresentRows(v.field_mapping) + '</div>' +
+        '<button type="button" class="btn btn-sm btn-secondary" style="margin-top:.3rem;" onclick="lpAddPresentRow()"><i class="fas fa-plus"></i> Dato</button>' +
       '</div>' +
     '</div>' +
 
@@ -3392,6 +3504,10 @@ async function openLandingModal(item) {
         showToast('La URL externa no es valida','warning');
         return;
       }
+      if (!lpCollectOrigins().length) {
+        showToast('Agrega al menos un dominio permitido (CORS) para el landing externo','warning');
+        return;
+      }
     }
 
     const body = {
@@ -3402,6 +3518,8 @@ async function openLandingModal(item) {
       landing_type: landing_type,
       custom_html: custom_html,
       external_url: external_url,
+      field_mapping: landing_type === 'external_url' ? lpCollectMapping() : null,
+      allowed_origins: landing_type === 'external_url' ? lpCollectOrigins() : null,
       // Campos solo del modo template (se envian aunque sea otro modo, el backend los ignora si no aplican)
       welcome_text: document.getElementById('lp-welcome') ? document.getElementById('lp-welcome').value.trim() || null : null,
       logo_url: document.getElementById('lp-logo') ? document.getElementById('lp-logo').value.trim() || null : null,
@@ -3445,6 +3563,66 @@ function toggleLandingType() {
       lbl.style.borderColor = 'var(--gray-200)';
     }
   });
+}
+
+// ===== Constructor de mapeo de campos (landing externo) =====
+var LP_WRITE_FIELDS = [
+  ['cedula','Cedula'], ['phone','Telefono'], ['email','Correo'],
+  ['full_name','Nombre'], ['last_name','Apellido'], ['province','Provincia'],
+  ['birth_date','Fecha nacimiento'], ['gender','Genero']
+];
+var LP_PRESENT_SOURCES = [
+  ['padron.full_name','Nombre (del padron)'],
+  ['registration.status','Estado de registro']
+];
+function lpOptions(list, sel) {
+  return list.map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===sel?' selected':'')+'>'+esc(o[1])+'</option>'; }).join('');
+}
+function lpWriteRowHtml(sys, ext, req) {
+  return '<div class="lp-write-row" style="display:flex;gap:.4rem;align-items:center;margin-bottom:.3rem;">' +
+    '<select class="form-control lp-w-sys" style="flex:1;">' + lpOptions(LP_WRITE_FIELDS, sys||'cedula') + '</select>' +
+    '<input class="form-control lp-w-ext" style="flex:1;" placeholder="campo en el form externo" value="' + esc(ext||'') + '">' +
+    '<label style="font-size:.7rem;display:flex;align-items:center;gap:.2rem;white-space:nowrap;"><input type="checkbox" class="lp-w-req"' + (req?' checked':'') + '> req</label>' +
+    '<button type="button" style="border:1px solid var(--gray-300);background:#fff;border-radius:4px;padding:.25rem .5rem;cursor:pointer;" onclick="this.closest(\'.lp-write-row\').remove()">&times;</button>' +
+  '</div>';
+}
+function lpPresentRowHtml(src, tgt) {
+  return '<div class="lp-present-row" style="display:flex;gap:.4rem;align-items:center;margin-bottom:.3rem;">' +
+    '<select class="form-control lp-p-src" style="flex:1;">' + lpOptions(LP_PRESENT_SOURCES, src||'padron.full_name') + '</select>' +
+    '<input class="form-control lp-p-tgt" style="flex:1;" placeholder="#selector-css-en-el-landing" value="' + esc(tgt||'') + '">' +
+    '<button type="button" style="border:1px solid var(--gray-300);background:#fff;border-radius:4px;padding:.25rem .5rem;cursor:pointer;" onclick="this.closest(\'.lp-present-row\').remove()">&times;</button>' +
+  '</div>';
+}
+function lpAddWriteRow() { var c=document.getElementById('lp-write-rows'); if(c) c.insertAdjacentHTML('beforeend', lpWriteRowHtml('cedula','',false)); }
+function lpAddPresentRow() { var c=document.getElementById('lp-present-rows'); if(c) c.insertAdjacentHTML('beforeend', lpPresentRowHtml('padron.full_name','')); }
+function lpInitialWriteRows(mapping) {
+  var w = (mapping && mapping.write) || [];
+  if (!w.length) w = [
+    { system_field:'cedula', external_name:'cedula', required:true },
+    { system_field:'phone', external_name:'telefono', required:true },
+    { system_field:'email', external_name:'correo', required:true }
+  ];
+  return w.map(function(x){ return lpWriteRowHtml(x.system_field, x.external_name, x.required); }).join('');
+}
+function lpInitialPresentRows(mapping) {
+  var p = (mapping && mapping.present) || [];
+  return p.map(function(x){ return lpPresentRowHtml(x.source, x.target); }).join('');
+}
+function lpCollectMapping() {
+  var write = [], present = [];
+  document.querySelectorAll('#lp-write-rows .lp-write-row').forEach(function(r){
+    var ext = r.querySelector('.lp-w-ext').value.trim();
+    if (ext) write.push({ system_field:r.querySelector('.lp-w-sys').value, external_name:ext, required:r.querySelector('.lp-w-req').checked });
+  });
+  document.querySelectorAll('#lp-present-rows .lp-present-row').forEach(function(r){
+    var tgt = r.querySelector('.lp-p-tgt').value.trim();
+    if (tgt) present.push({ source:r.querySelector('.lp-p-src').value, target:tgt });
+  });
+  return { write:write, present:present };
+}
+function lpCollectOrigins() {
+  var raw = (document.getElementById('lp-allowed-origins') || {}).value || '';
+  return raw.split(/[\n,]+/).map(function(s){ return s.trim().replace(/\/+$/,''); }).filter(Boolean);
 }
 
 /** Carga un archivo HTML del filesystem al textarea */
